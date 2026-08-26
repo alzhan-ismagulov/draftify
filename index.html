@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Draftify</title>
+    <!-- Подключаем FontAwesome для иконок -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #f5f5f5; color: #333333; }
+
+        .app-container {
+            display: grid;
+            grid-template-columns: 240px 1fr 260px;
+            grid-template-rows: 40px 1fr;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .top-bar {
+            grid-column: 1 / -1;
+            background: #ffffff;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            align-items: center;
+            padding: 0 12px;
+            font-size: 13px;
+        }
+        .tab {
+            background: #f5f5f5;
+            padding: 6px 16px;
+            border-radius: 4px 4px 0 0;
+            border: 1px solid #e0e0e0;
+            border-bottom: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #333;
+        }
+
+        .left-panel {
+            background: #ffffff;
+            border-right: 1px solid #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            font-size: 12px;
+        }
+        .panel-section { padding: 12px; border-bottom: 1px solid #e0e0e0; }
+        .panel-title { color: #888888; margin-bottom: 8px; font-weight: 500; }
+
+        .canvas-container {
+            position: relative;
+            background: #f5f5f5;
+            overflow: hidden;
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        .right-panel {
+            background: #ffffff;
+            border-left: 1px solid #e0e0e0;
+            font-size: 12px;
+            padding: 12px;
+        }
+        .prop-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            background: #f9f9f9;
+            padding: 6px 8px;
+            border-radius: 4px;
+            border: 1px solid #e5e5e5;
+        }
+
+        /* Нижний плавающий бар */
+        .floating-toolbar {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ffffff;
+            border: 1px solid #d0d0d0;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            padding: 5px 6px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.1);
+            z-index: 10;
+        }
+
+        .tool-group {
+            display: flex;
+            align-items: center;
+            background: transparent;
+            border-radius: 6px;
+            position: relative;
+            height: 38px;
+        }
+        .tool-group:hover { background: #f0f0f0; }
+
+        .tool-btn {
+            background: transparent;
+            border: none;
+            color: #222;
+            width: 36px;
+            height: 36px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 15px;
+        }
+        .tool-btn.active-tool {
+            background: #0d99ff;
+            color: #fff;
+            border-radius: 6px;
+        }
+
+        .tool-dropdown-btn {
+            background: transparent;
+            border: none;
+            width: 16px;
+            height: 36px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #666;
+            font-size: 9px;
+            padding-right: 4px;
+        }
+        .tool-dropdown-btn:hover { color: #000; }
+
+        .toolbar-separator {
+            width: 1px;
+            height: 26px;
+            background: #dcdcdc;
+            margin: 0 6px;
+        }
+
+        .toolbar-right-group {
+            display: flex;
+            align-items: center;
+            background: #f4f4f4;
+            border-radius: 8px;
+            padding: 2px;
+            gap: 2px;
+        }
+        .toolbar-right-group .tool-btn.active-subtool {
+            background: #ffffff;
+            color: #0d99ff;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+            border-radius: 6px;
+        }
+
+        /* Выпадающие меню */
+        .figma-menu {
+            position: absolute;
+            bottom: 52px;
+            left: 0;
+            background: #1e1e1e;
+            color: #ffffff;
+            border-radius: 8px;
+            padding: 6px;
+            width: 230px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+            display: none;
+            z-index: 100;
+            font-size: 13px;
+        }
+        .figma-menu.open { display: block; }
+        .menu-item {
+            display: flex;
+            align-items: center;
+            padding: 8px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            gap: 12px;
+        }
+        .menu-item:hover { background: #2c2c2c; }
+        .menu-item .check { width: 14px; color: #fff; font-size: 13px; text-align: center; }
+        .menu-item .icon { width: 18px; text-align: center; font-size: 15px; color: #ccc; }
+        .menu-item .label { flex-grow: 1; color: #e0e0e0; }
+        .menu-item .shortcut { color: #888; font-size: 11px; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="top-bar">
+            <div class="tab">
+                <span style="color: #0d99ff;">⚡</span>
+                <span>Untitled</span>
+            </div>
+        </div>
+
+        <div class="left-panel">
+            <div class="panel-section">
+                <div class="panel-title">Pages</div>
+                <div>📄 Page 1</div>
+            </div>
+            <div class="panel-section" style="flex-grow: 1;">
+                <div class="panel-title">Layers</div>
+                <div id="layers-list" style="color: #555;">Пустой холст</div>
+            </div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="canvas"></canvas>
+            
+            <!-- Нижний плавающий бар -->
+            <div class="floating-toolbar">
+                
+                <!-- 1. Move / Hand / Scale (теперь с бумажным самолетиком) -->
+                <div class="tool-group" id="group-move">
+                    <button class="tool-btn active-tool" id="main-tool-1" title="Move"><i class="fa-solid fa-paper-plane"></i></button>
+                    <button class="tool-dropdown-btn" onclick="toggleMenu('menu-1')"><i class="fa-solid fa-chevron-down"></i></button>
+                    <div class="figma-menu" id="menu-1">
+                        <div class="menu-item" onclick="selectTool(1, '<i class=\'fa-solid fa-paper-plane\'></i>', 'Move', 'V')">
+                            <span class="check">✓</span><span class="icon"><i class="fa-solid fa-paper-plane"></i></span><span class="label">Move</span><span class="shortcut">V</span>
+                        </div>
+                        <div class="menu-item" onclick="selectTool(1, '<i class=\'fa-solid fa-hand\'></i>', 'Hand tool', 'H')">
+                            <span class="check"></span><span class="icon"><i class="fa-solid fa-hand"></i></span><span class="label">Hand tool</span><span class="shortcut">H</span>
+                        </div>
+                        <div class="menu-item" onclick="selectTool(1, '<i class=\'fa-solid fa-expand\'></i>', 'Scale', 'K')">
+                            <span class="check"></span><span class="icon"><i class="fa-solid fa-expand"></i></span><span class="label">Scale</span><span class="shortcut">K</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Frame / Section / Slice -->
+                <div class="tool-group" id="group-frame">
+                    <button class="tool-btn" id="main-tool-2" title="Frame">#</button>
+                    <button class="tool-dropdown-btn" onclick="toggleMenu('menu-2')"><i class="fa-solid fa-chevron-down"></i></button>
+                    <div class="figma-menu" id="menu-2">
+                        <div class="menu-item" onclick="selectTool(2, '#', 'Frame', 'F')">
+                            <span class="check">✓</span><span class="icon">#</span><span class="label">Frame</span><span class="shortcut">F</span>
+                        </div>
+                        <div class="menu-item" onclick="selectTool(2, '▢', 'Section', 'Shift+S')">
+                            <span class="check"></span><span class="icon">▢</span><span class="label">Section</span><span class="shortcut">Shift+S</span>
+                        </div>
+                        <div class="menu-item" onclick="selectTool(2, '╱', 'Slice', 'S')">
+                            <span class="check"></span><span class="icon">╱</span><span class="label">Slice</span><span class="shortcut">S</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Rectangle -->
+                <div class="tool-group">
+                    <button class="tool-btn" title="Rectangle">□</button>
+                    <button class="tool-dropdown-btn"><i class="fa-solid fa-chevron-down"></i></button>
+                </div>
+
+                <!-- 4. Pen -->
+                <div class="tool-group">
+                    <button class="tool-btn" title="Pen">✒</button>
+                    <button class="tool-dropdown-btn"><i class="fa-solid fa-chevron-down"></i></button>
+                </div>
+
+                <!-- 5. Text -->
+                <div class="tool-group">
+                    <button class="tool-btn" title="Text">T</button>
+                    <button class="tool-dropdown-btn"><i class="fa-solid fa-chevron-down"></i></button>
+                </div>
+
+                <!-- 6. Shape -->
+                <button class="tool-btn" title="Shape">⬭</button>
+
+                <!-- 7. Widgets / Actions -->
+                <button class="tool-btn" title="Stamps & Widgets">⌘</button>
+
+                <div class="toolbar-separator"></div>
+
+                <!-- 8. Правая группа -->
+                <div class="toolbar-right-group">
+                    <button class="tool-btn" title="Pencil">✏</button>
+                    <button class="tool-btn active-subtool" title="Measure / Inspect">📐</button>
+                    <button class="tool-btn" title="Effects">❖</button>
+                    <button class="tool-btn" title="Dev Mode">⟨/⟩</button>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="right-panel">
+            <div class="panel-title" style="margin-bottom: 12px;">Design</div>
+            <div class="prop-row">
+                <span>Zoom</span>
+                <span id="zoom-text" style="font-weight: 500;">100%</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function toggleMenu(menuId) {
+            event.stopPropagation();
+            const menu = document.getElementById(menuId);
+            const isOpen = menu.classList.contains('open');
+            document.querySelectorAll('.figma-menu').forEach(m => m.classList.remove('open'));
+            if (!isOpen) menu.classList.add('open');
+        }
+
+        window.addEventListener('click', () => {
+            document.querySelectorAll('.figma-menu').forEach(m => m.classList.remove('open'));
+        });
+
+        function selectTool(groupNum, iconHtml, toolName, shortcut) {
+            const mainBtn = document.getElementById(`main-tool-${groupNum}`);
+            mainBtn.innerHTML = iconHtml;
+            mainBtn.title = toolName;
+            
+            const menu = document.getElementById(`menu-${groupNum}`);
+            menu.querySelectorAll('.menu-item').forEach(item => {
+                const check = item.querySelector('.check');
+                if (item.querySelector('.label').innerText === toolName) {
+                    check.innerText = '✓';
+                } else {
+                    check.innerText = '';
+                }
+            });
+        }
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
