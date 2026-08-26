@@ -55,6 +55,181 @@
         }
         canvas { display: block; width: 100%; height: 100%; }
 
+        /* Правая панель свойств */
+        .right-panel {
+            background: #ffffff;
+            border-left: 1px solid #e0e0e0;
+            font-size: 12px;
+            padding: 12px;
+            position: relative;
+            overflow-y: auto;
+            max-height: 100vh;
+        }
+        .prop-section-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+            color: #333;
+            padding: 10px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .prop-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            gap: 6px;
+        }
+        .prop-input-box {
+            background: #f4f4f4;
+            border: 1px solid #e5e5e5;
+            border-radius: 4px;
+            padding: 4px 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-grow: 1;
+            color: #333;
+        }
+        .prop-input-box input {
+            border: none;
+            background: transparent;
+            width: 100%;
+            font-size: 12px;
+            outline: none;
+            color: #333;
+        }
+
+        /* Элементы аккордеона Frame */
+        .frame-category {
+            border-bottom: 1px solid #f0f0f0;
+        }
+        .frame-category-header {
+            display: flex;
+            align-items: center;
+            padding: 10px 4px;
+            cursor: pointer;
+            font-weight: 500;
+            color: #222;
+            gap: 8px;
+        }
+        .frame-category-header:hover { background: #fafafa; }
+        .frame-category-header i.fa-chevron-right { font-size: 10px; color: #888; transition: transform 0.2s; }
+        .frame-category.open i.fa-chevron-right { transform: rotate(90deg); }
+        
+        .frame-subitems {
+            display: none;
+            padding-left: 20px;
+            padding-bottom: 6px;
+        }
+        .frame-category.open .frame-subitems { display: block; }
+        .frame-subitem {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 8px;
+            color: #555;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+        .frame-subitem:hover { background: #f0f0f0; color: #000; }
+        .frame-subitem span:last-child { color: #888; }
+
+        /* Палитра выбора цвета */
+        .color-picker-modal {
+            position: absolute;
+            right: 295px;
+            top: 100px;
+            background: #ffffff;
+            border: 1px solid #d0d0d0;
+            border-radius: 10px;
+            width: 250px;
+            box-shadow: 0 10px 35px rgba(0,0,0,0.2);
+            display: none;
+            z-index: 400;
+            padding: 14px;
+            font-size: 12px;
+        }
+        .color-picker-modal.open { display: block; }
+
+        .color-source-dropdown {
+            position: absolute;
+            bottom: 12px;
+            left: 14px;
+            right: 14px;
+            background: #1e1e1e;
+            color: #ffffff;
+            border-radius: 8px;
+            padding: 6px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+            display: none;
+            z-index: 410;
+            font-size: 12px;
+        }
+        .color-source-dropdown.open { display: block; }
+        .cs-item {
+            display: flex;
+            align-items: center;
+            padding: 8px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            gap: 8px;
+            color: #e0e0e0;
+        }
+        .cs-item:hover { background: #2c2c2c; }
+        .cs-item.active { background: #0d99ff; color: #ffffff; }
+
+        .styles-dropdown-menu {
+            position: absolute;
+            right: 40px;
+            top: 150px;
+            background: #1e1e1e;
+            color: #ffffff;
+            border-radius: 8px;
+            padding: 6px;
+            width: 180px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+            display: none;
+            z-index: 200;
+            font-size: 13px;
+        }
+        .styles-dropdown-menu.open { display: block; }
+        .s-menu-item {
+            display: flex;
+            align-items: center;
+            padding: 8px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            gap: 12px;
+        }
+        .s-menu-item:hover { background: #2c2c2c; }
+        .s-menu-item i { width: 16px; text-align: center; color: #ccc; }
+
+        .scale-dropdown-menu {
+            position: absolute;
+            background: #1e1e1e;
+            color: #ffffff;
+            border-radius: 8px;
+            padding: 6px;
+            width: 130px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+            display: none;
+            z-index: 300;
+            font-size: 12px;
+        }
+        .scale-dropdown-menu.open { display: block; }
+        .scale-item {
+            display: flex;
+            align-items: center;
+            padding: 6px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            gap: 8px;
+        }
+        .scale-item:hover { background: #2c2c2c; }
+        .scale-item .chk { width: 14px; color: #fff; }
+
         /* Нижний бар */
         .floating-toolbar {
             position: absolute;
@@ -114,7 +289,6 @@
         .toolbar-separator { width: 1px; height: 24px; background: #dcdcdc; margin: 0 6px; }
         .toolbar-right-group { display: flex; align-items: center; background: #f4f4f4; border-radius: 8px; padding: 2px; gap: 2px; }
 
-        /* Выпадающие меню */
         .figma-menu {
             position: absolute;
             bottom: 50px;
@@ -143,13 +317,6 @@
         .menu-item .icon { width: 18px; text-align: center; font-size: 14px; color: #ccc; }
         .menu-item .label { flex-grow: 1; color: #e0e0e0; }
         .menu-item .shortcut { color: #888; font-size: 11px; }
-
-        .right-panel {
-            background: #ffffff;
-            border-left: 1px solid #e0e0e0;
-            font-size: 12px;
-            padding: 12px;
-        }
     </style>
 </head>
 <body>
@@ -168,7 +335,7 @@
             </div>
             <div class="panel-section" style="flex-grow: 1;">
                 <div class="panel-title">Layers</div>
-                <div style="color: #555;">Vector</div>
+                <div id="layer-name" style="color: #555;">Page</div>
             </div>
         </div>
 
@@ -177,151 +344,376 @@
             
             <!-- Нижний бар -->
             <div class="floating-toolbar">
-                
-                <!-- 1. Move -->
                 <div class="tool-group" id="group-move">
-                    <button class="tool-btn active-tool" id="main-tool-1" onclick="setActiveTool(this)"><i class="fa-solid fa-paper-plane"></i></button>
+                    <button class="tool-btn active-tool" id="main-tool-1" onclick="selectMainTool(1, '<i class=\'fa-solid fa-paper-plane\'></i>', 'Move', 'Page')"><i class="fa-solid fa-paper-plane"></i></button>
                     <button class="tool-dropdown-btn" onclick="toggleMenu('menu-1')" title="Move"><i class="fa-solid fa-chevron-down"></i></button>
                     <div class="figma-menu" id="menu-1">
-                        <div class="menu-item" onclick="selectTool(1, '<i class=\'fa-solid fa-paper-plane\'></i>', 'V')">
+                        <div class="menu-item" onclick="selectSubTool(1, '<i class=\'fa-solid fa-paper-plane\'></i>', 'Move', 'Page', 'V')">
                             <span class="check">✓</span><span class="icon"><i class="fa-solid fa-paper-plane"></i></span><span class="label">Move</span><span class="shortcut">V</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(1, '<i class=\'fa-solid fa-hand\'></i>', 'H')">
+                        <div class="menu-item" onclick="selectSubTool(1, '<i class=\'fa-solid fa-hand\'></i>', 'Hand Tool', 'Page', 'H')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-hand"></i></span><span class="label">Hand Tool</span><span class="shortcut">H</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(1, '<i class=\'fa-solid fa-expand\'></i>', 'K')">
+                        <div class="menu-item" onclick="selectSubTool(1, '<i class=\'fa-solid fa-expand\'></i>', 'Scale', 'Page', 'K')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-expand"></i></span><span class="label">Scale</span><span class="shortcut">K</span>
                         </div>
                     </div>
                 </div>
 
-                <!-- 2. Frame -->
                 <div class="tool-group" id="group-frame">
-                    <button class="tool-btn" id="main-tool-2" onclick="setActiveTool(this)"><i class="fa-solid fa-hashtag"></i></button>
+                    <button class="tool-btn" id="main-tool-2" onclick="selectMainTool(2, '<i class=\'fa-solid fa-hashtag\'></i>', 'Frame', 'Frame')"><i class="fa-solid fa-hashtag"></i></button>
                     <button class="tool-dropdown-btn" onclick="toggleMenu('menu-2')" title="Frame"><i class="fa-solid fa-chevron-down"></i></button>
                     <div class="figma-menu" id="menu-2">
-                        <div class="menu-item" onclick="selectTool(2, '<i class=\'fa-solid fa-hashtag\'></i>', 'F')">
+                        <div class="menu-item" onclick="selectSubTool(2, '<i class=\'fa-solid fa-hashtag\'></i>', 'Frame', 'Frame', 'F')">
                             <span class="check">✓</span><span class="icon"><i class="fa-solid fa-hashtag"></i></span><span class="label">Frame</span><span class="shortcut">F</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(2, '<i class=\'fa-solid fa-square\'></i>', 'Shift+S')">
+                        <div class="menu-item" onclick="selectSubTool(2, '<i class=\'fa-solid fa-square\'></i>', 'Section', 'Section', 'Shift+S')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-square"></i></span><span class="label">Section</span><span class="shortcut">Shift+S</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(2, '<i class=\'fa-solid fa-slash\'></i>', 'S')">
+                        <div class="menu-item" onclick="selectSubTool(2, '<i class=\'fa-solid fa-slash\'></i>', 'Slice', 'Slice', 'S')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-slash"></i></span><span class="label">Slice</span><span class="shortcut">S</span>
                         </div>
                     </div>
                 </div>
 
-                <!-- 3. Rectangle -->
                 <div class="tool-group" id="group-shape">
-                    <button class="tool-btn" id="main-tool-3" onclick="setActiveTool(this)"><i class="fa-regular fa-square"></i></button>
+                    <button class="tool-btn" id="main-tool-3" onclick="selectMainTool(3, '<i class=\'fa-regular fa-square\'></i>', 'Rectangle', 'Rectangle')"><i class="fa-regular fa-square"></i></button>
                     <button class="tool-dropdown-btn" onclick="toggleMenu('menu-3')" title="Rectangle"><i class="fa-solid fa-chevron-down"></i></button>
                     <div class="figma-menu" id="menu-3">
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-regular fa-square\'></i>', 'R')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-regular fa-square\'></i>', 'Rectangle', 'Rectangle', 'R')">
                             <span class="check">✓</span><span class="icon"><i class="fa-regular fa-square"></i></span><span class="label">Rectangle</span><span class="shortcut">R</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-solid fa-slash\'></i>', 'L')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-solid fa-slash\'></i>', 'Line', 'Line', 'L')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-slash"></i></span><span class="label">Line</span><span class="shortcut">L</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-solid fa-arrow-up-right\'></i>', 'Shift+L')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-solid fa-arrow-up-right\'></i>', 'Arrow', 'Arrow', 'Shift+L')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-arrow-up-right"></i></span><span class="label">Arrow</span><span class="shortcut">Shift+L</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-regular fa-circle\'></i>', 'O')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-regular fa-circle\'></i>', 'Ellipse', 'Ellipse', 'O')">
                             <span class="check"></span><span class="icon"><i class="fa-regular fa-circle"></i></span><span class="label">Ellipse</span><span class="shortcut">O</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-solid fa-play\'></i>', '')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-solid fa-play\'></i>', 'Polygon', 'Polygon', '')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-play"></i></span><span class="label">Polygon</span><span class="shortcut"></span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-solid fa-star\'></i>', '')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-solid fa-star\'></i>', 'Star', 'Star', '')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-star"></i></span><span class="label">Star</span><span class="shortcut"></span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(3, '<i class=\'fa-solid fa-image\'></i>', 'Ctrl+Shift+K')">
+                        <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-solid fa-image\'></i>', 'Image/Video', 'Image', 'Ctrl+Shift+K')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-image"></i></span><span class="label">Image/Video</span><span class="shortcut">Ctrl+Shift+K</span>
                         </div>
                     </div>
                 </div>
 
-                <!-- 4. Creation Tool -->
                 <div class="tool-group" id="group-pen">
-                    <button class="tool-btn" id="main-tool-4" onclick="setActiveTool(this)"><i class="fa-solid fa-pen-nib"></i></button>
+                    <button class="tool-btn" id="main-tool-4" onclick="selectMainTool(4, '<i class=\'fa-solid fa-pen-nib\'></i>', 'Pen', 'Pen')"><i class="fa-solid fa-pen-nib"></i></button>
                     <button class="tool-dropdown-btn" onclick="toggleMenu('menu-4')" title="Creation Tool"><i class="fa-solid fa-chevron-down"></i></button>
                     <div class="figma-menu" id="menu-4">
-                        <div class="menu-item" onclick="selectTool(4, '<i class=\'fa-solid fa-pen-nib\'></i>', 'P')">
+                        <div class="menu-item" onclick="selectSubTool(4, '<i class=\'fa-solid fa-pen-nib\'></i>', 'Pen', 'Pen', 'P')">
                             <span class="check">✓</span><span class="icon"><i class="fa-solid fa-pen-nib"></i></span><span class="label">Pen</span><span class="shortcut">P</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(4, '<i class=\'fa-solid fa-pencil\'></i>', 'Shift+P')">
+                        <div class="menu-item" onclick="selectSubTool(4, '<i class=\'fa-solid fa-pencil\'></i>', 'Pencil', 'Pencil', 'Shift+P')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-pencil"></i></span><span class="label">Pencil</span><span class="shortcut">Shift+P</span>
                         </div>
                     </div>
                 </div>
 
-                <!-- 5. Type Tools -->
                 <div class="tool-group" id="group-text">
-                    <button class="tool-btn" id="main-tool-5" onclick="setActiveTool(this)"><i class="fa-solid fa-t"></i></button>
+                    <button class="tool-btn" id="main-tool-5" onclick="selectMainTool(5, '<i class=\'fa-solid fa-t\'></i>', 'Text', 'Text')"><i class="fa-solid fa-t"></i></button>
                     <button class="tool-dropdown-btn" onclick="toggleMenu('menu-5')" title="Type Tools"><i class="fa-solid fa-chevron-down"></i></button>
                     <div class="figma-menu" id="menu-5">
-                        <div class="menu-item" onclick="selectTool(5, '<i class=\'fa-solid fa-t\'></i>', 'T')">
+                        <div class="menu-item" onclick="selectSubTool(5, '<i class=\'fa-solid fa-t\'></i>', 'Text', 'Text', 'T')">
                             <span class="check">✓</span><span class="icon"><i class="fa-solid fa-t"></i></span><span class="label">Text</span><span class="shortcut">T</span>
                         </div>
-                        <div class="menu-item" onclick="selectTool(5, '<i class=\'fa-solid fa-font\'></i>', '')">
+                        <div class="menu-item" onclick="selectSubTool(5, '<i class=\'fa-solid fa-font\'></i>', 'Text on path', 'Text on path', '')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-font"></i></span><span class="label">Text on path</span><span class="shortcut"></span>
                         </div>
                     </div>
                 </div>
 
-                <!-- 6. Comment -->
                 <button class="tool-btn" onclick="setActiveTool(this)" title="Comment"><i class="fa-regular fa-comment"></i></button>
-
-                <!-- 7. Actions -->
                 <button class="tool-btn" onclick="setActiveTool(this)" title="Actions"><i class="fa-solid fa-bolt"></i></button>
 
                 <div class="toolbar-separator"></div>
 
-                <!-- 8. Draw, 9. Design, 10. Motion Beta, 11. Dev Mode -->
                 <div class="toolbar-right-group">
                     <button class="tool-btn" onclick="setActiveTool(this)" title="Draw"><i class="fa-solid fa-pencil"></i></button>
                     <button class="tool-btn" onclick="setActiveTool(this)" title="Design"><i class="fa-solid fa-pen-ruler"></i></button>
                     <button class="tool-btn" onclick="setActiveTool(this)" title="Motion Beta"><i class="fa-solid fa-wave-square"></i></button>
                     <button class="tool-btn" onclick="setActiveTool(this)" title="Dev Mode"><i class="fa-solid fa-code"></i></button>
                 </div>
-
             </div>
         </div>
 
-        <div class="right-panel">
-            <div class="panel-title">Design</div>
+        <!-- ПРАВАЯ ПАНЕЛЬ СВОЙСТВ -->
+        <div class="right-panel" id="right-panel-content">
+            <!-- Содержимое по умолчанию (Page / Move) -->
+            <div id="panel-page">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <div style="display: flex; background: #f0f0f0; border-radius: 6px; padding: 2px;">
+                        <button style="background: #ffffff; border: none; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 12px; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">Design</button>
+                        <button style="background: transparent; border: none; padding: 4px 10px; border-radius: 4px; font-size: 12px; color: #666; cursor: pointer;">Prototype</button>
+                    </div>
+                    <div style="font-weight: 500; font-size: 12px; color: #333; display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                        100% <i class="fa-solid fa-chevron-down" style="font-size: 9px;"></i>
+                    </div>
+                </div>
+
+                <div class="prop-section-title"><span>Page</span></div>
+                <div class="prop-row" style="margin-top: 8px;">
+                    <div class="prop-input-box">
+                        <span id="color-preview-btn" style="background: #F5F5F5; width: 14px; height: 14px; border-radius: 2px; display: inline-block; border: 1px solid #ccc; cursor: pointer;" onclick="toggleColorPicker(event)"></span>
+                        <input type="text" value="F5F5F5">
+                    </div>
+                    <div style="background: #f4f4f4; border: 1px solid #e5e5e5; border-radius: 4px; padding: 4px 8px; font-size: 11px; color: #555;">100 %</div>
+                    <i class="fa-regular fa-eye" style="color: #666; cursor: pointer;"></i>
+                </div>
+                <div class="prop-row" style="font-size: 11px; color:#444; margin-top: 8px;">
+                    <input type="checkbox" checked id="show-export"> <label for="show-export">Show in exports</label>
+                </div>
+
+                <div class="prop-section-title">
+                    <span>Styles</span>
+                    <i class="fa-solid fa-plus" style="cursor:pointer;" onclick="toggleStylesMenu(event)"></i>
+                </div>
+
+                <div class="styles-dropdown-menu" id="styles-menu">
+                    <div class="s-menu-item"><i class="fa-solid fa-t"></i><span>Text</span></div>
+                    <div class="s-menu-item"><i class="fa-solid fa-droplet"></i><span>Color</span></div>
+                    <div class="s-menu-item"><i class="fa-solid fa-bolt"></i><span>Effect</span></div>
+                    <div class="s-menu-item"><i class="fa-solid fa-table-cells"></i><span>Layout guide</span></div>
+                </div>
+
+                <div class="prop-section-title">
+                    <span>Export</span>
+                    <i class="fa-solid fa-plus" style="cursor:pointer;" onclick="addExportRow()"></i>
+                </div>
+
+                <div id="export-container">
+                    <div class="prop-row export-row" style="margin-top: 8px;">
+                        <div class="prop-input-box" style="width: 35%; cursor: pointer;" onclick="toggleScaleMenu(this, event)">
+                            <span class="scale-label">2x</span> <i class="fa-solid fa-chevron-down" style="font-size:9px; margin-left:auto;"></i>
+                        </div>
+                        <div class="prop-input-box" style="width: 50%;">
+                            <span>PNG</span> <i class="fa-solid fa-chevron-down" style="font-size:9px; margin-left:auto;"></i>
+                        </div>
+                        <div style="display: flex; gap: 6px; color: #666; align-items: center;">
+                            <i class="fa-solid fa-ellipsis" style="cursor:pointer;"></i>
+                            <i class="fa-solid fa-minus" style="cursor:pointer;" onclick="removeExportRow(this)"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="prop-row" style="margin-top: 8px;">
+                    <button style="width:100%; background:#f4f4f4; border:1px solid #e5e5e5; border-radius:4px; padding:6px; font-weight:500; cursor:pointer;">Export Untitled</button>
+                </div>
+                
+                <div class="prop-section-title" style="margin-top: 14px; border-bottom: none; padding-bottom: 0;">
+                    <span style="font-size: 11px; color:#666; cursor:pointer; display: flex; align-items: center; gap: 6px;">
+                        <i class="fa-solid fa-chevron-down" style="font-size: 9px;"></i> Preview
+                    </span>
+                </div>
+                <div style="background: #f0f0f0; border: 1px solid #e5e5e5; border-radius: 6px; height: 180px; margin-top: 6px; display: flex; align-items: center; justify-content: center;">
+                    <div style="background: #ffffff; width: 120px; height: 120px; border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.06);"></div>
+                </div>
+            </div>
+
+            <!-- Содержимое при выборе Frame -->
+            <div id="panel-frame" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <div style="display: flex; background: #f0f0f0; border-radius: 6px; padding: 2px;">
+                        <button style="background: #ffffff; border: none; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 12px; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">Design</button>
+                        <button style="background: transparent; border: none; padding: 4px 10px; border-radius: 4px; font-size: 12px; color: #666; cursor: pointer;">Prototype</button>
+                    </div>
+                    <div style="font-weight: 500; font-size: 12px; color: #333; display: flex; align-items: center; gap: 4px; cursor: pointer;">
+                        100% <i class="fa-solid fa-chevron-down" style="font-size: 9px;"></i>
+                    </div>
+                </div>
+
+                <div class="prop-section-title" style="margin-bottom: 8px;"><span>Frame</span></div>
+
+                <!-- Phone -->
+                <div class="frame-category" id="cat-phone">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-phone')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Phone</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>iPhone 14 & 15 Pro</span><span>393 × 852</span></div>
+                        <div class="frame-subitem"><span>iPhone 14 & 15</span><span>390 × 844</span></div>
+                        <div class="frame-subitem"><span>iPhone 14 Plus</span><span>428 × 926</span></div>
+                        <div class="frame-subitem"><span>Android Small</span><span>360 × 640</span></div>
+                        <div class="frame-subitem"><span>Android Large</span><span>360 × 800</span></div>
+                    </div>
+                </div>
+
+                <!-- Tablet -->
+                <div class="frame-category" id="cat-tablet">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-tablet')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Tablet</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>iPad Pro 11"</span><span>834 × 1194</span></div>
+                        <div class="frame-subitem"><span>iPad mini 8.3"</span><span>744 × 1133</span></div>
+                        <div class="frame-subitem"><span>Surface Pro 8</span><span>1440 × 960</span></div>
+                    </div>
+                </div>
+
+                <!-- Desktop -->
+                <div class="frame-category" id="cat-desktop">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-desktop')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Desktop</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>MacBook Pro 16"</span><span>1728 × 1117</span></div>
+                        <div class="frame-subitem"><span>MacBook Pro 14"</span><span>1512 × 982</span></div>
+                        <div class="frame-subitem"><span>Desktop</span><span>1440 × 1024</span></div>
+                        <div class="frame-subitem"><span>Mac mini</span><span>1512 × 982</span></div>
+                    </div>
+                </div>
+
+                <!-- Presentation -->
+                <div class="frame-category" id="cat-presentation">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-presentation')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Presentation</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>Slide 16:9</span><span>1920 × 1080</span></div>
+                        <div class="frame-subitem"><span>Slide 4:3</span><span>1024 × 768</span></div>
+                    </div>
+                </div>
+
+                <!-- Watch -->
+                <div class="frame-category" id="cat-watch">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-watch')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Watch</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>Apple Watch 45mm</span><span>396 × 484</span></div>
+                        <div class="frame-subitem"><span>Apple Watch 41mm</span><span>352 × 430</span></div>
+                    </div>
+                </div>
+
+                <!-- Paper -->
+                <div class="frame-category" id="cat-paper">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-paper')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Paper</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>A4</span><span>595 × 842</span></div>
+                        <div class="frame-subitem"><span>A5</span><span>420 × 595</span></div>
+                        <div class="frame-subitem"><span>US Letter</span><span>612 × 792</span></div>
+                    </div>
+                </div>
+
+                <!-- Social media -->
+                <div class="frame-category" id="cat-social">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-social')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Social media</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>Dribbble shot</span><span>1600 × 1200</span></div>
+                        <div class="frame-subitem"><span>Twitter post</span><span>1200 × 675</span></div>
+                        <div class="frame-subitem"><span>Instagram post</span><span>1080 × 1080</span></div>
+                    </div>
+                </div>
+
+                <!-- Figma Community -->
+                <div class="frame-category" id="cat-community">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-community')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Figma Community</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>Thumbnail</span><span>1920 × 960</span></div>
+                    </div>
+                </div>
+
+                <!-- Archive -->
+                <div class="frame-category" id="cat-archive">
+                    <div class="frame-category-header" onclick="toggleFrameCategory('cat-archive')">
+                        <i class="fa-solid fa-chevron-right"></i><span>Archive</span>
+                    </div>
+                    <div class="frame-subitems">
+                        <div class="frame-subitem"><span>iPhone 8</span><span>375 × 667</span></div>
+                        <div class="frame-subitem"><span>iPhone SE</span><span>320 × 568</span></div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
+    <!-- Палитра цветов -->
+    <div class="color-picker-modal" id="color-picker-modal">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 600;">
+            <span>Custom</span>
+            <i class="fa-solid fa-xmark" style="cursor: pointer; color: #666;" onclick="closeColorPicker()"></i>
+        </div>
+        <div style="width: 100%; height: 140px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, red); border-radius: 4px; position: relative; margin-bottom: 10px;">
+            <div style="position: absolute; top: 10px; left: 10px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,0.5);"></div>
+        </div>
+        <div style="width: 100%; height: 12px; background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red); border-radius: 3px; position: relative; margin-bottom: 8px; display: flex; align-items: center;">
+            <div style="position: absolute; left: 20%; width: 10px; height: 14px; background: #fff; border: 1px solid #aaa; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);"></div>
+        </div>
+        <div style="width: 100%; height: 12px; background: repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%) 50% / 10px 10px; border-radius: 3px; position: relative; margin-bottom: 12px; display: flex; align-items: center;">
+            <div style="position: absolute; right: 2px; width: 10px; height: 14px; background: #fff; border: 1px solid #aaa; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);"></div>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 12px;">
+            <div style="border: 1px solid #d0d0d0; border-radius: 4px; padding: 4px 8px; width: 70px; display: flex; align-items: center; justify-content: space-between; cursor: pointer;">
+                <span>Hex</span> <i class="fa-solid fa-chevron-down" style="font-size: 8px; color: #666;"></i>
+            </div>
+            <div style="border: 1px solid #d0d0d0; border-radius: 4px; padding: 4px 8px; flex-grow: 1; font-family: monospace;">F5F5F5</div>
+            <div style="border: 1px solid #d0d0d0; border-radius: 4px; padding: 4px 8px; width: 55px; text-align: center;">100</div>
+            <span style="color: #666;">%</span>
+        </div>
+        <div style="position: relative;">
+            <div id="color-source-btn" style="border: 1px solid #d0d0d0; border-radius: 6px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; background: #fafafa;" onclick="toggleColorSourceMenu(event)">
+                <span id="selected-color-source">On this page</span> <i class="fa-solid fa-chevron-down" style="font-size: 9px; color: #666;"></i>
+            </div>
+            <div class="color-source-dropdown" id="color-source-dropdown">
+                <div class="cs-item active" onclick="selectColorSource('On this page')"><i class="fa-solid fa-check" style="width: 14px;"></i> On this page</div>
+                <div class="cs-item" onclick="selectColorSource('iOS and iPadOS 27')"><i style="width: 14px;"></i> iOS and iPadOS 27</div>
+                <div class="cs-item" onclick="selectColorSource('Material 3 Design Kit')"><i style="width: 14px;"></i> Material 3 Design Kit</div>
+                <div class="cs-item" onclick="selectColorSource('Simple Design System')"><i style="width: 14px;"></i> Simple Design System</div>
+            </div>
+        </div>
+        <div style="margin-top: 10px; width: 20px; height: 20px; background: #f5f5f5; border: 1px solid #ccc; border-radius: 3px;"></div>
+    </div>
+
+    <!-- Меню масштаба экспорта -->
+    <div class="scale-dropdown-menu" id="scale-menu">
+        <div class="scale-item" onclick="selectScale('0.5x')"><span class="chk"></span><span>0.5x</span></div>
+        <div class="scale-item" onclick="selectScale('0.75x')"><span class="chk"></span><span>0.75x</span></div>
+        <div class="scale-item" onclick="selectScale('1x')"><span class="chk"></span><span>1x</span></div>
+        <div class="scale-item" onclick="selectScale('1.5x')"><span class="chk"></span><span>1.5x</span></div>
+        <div class="scale-item" onclick="selectScale('2x')"><span class="chk"><i class="fa-solid fa-check"></i></span><span>2x</span></div>
+        <div class="scale-item" onclick="selectScale('3x')"><span class="chk"></span><span>3x</span></div>
+        <div class="scale-item" onclick="selectScale('4x')"><span class="chk"></span><span>4x</span></div>
+        <div class="scale-item" onclick="selectScale('512w')"><span class="chk"></span><span>512w</span></div>
+        <div class="scale-item" onclick="selectScale('512h')"><span class="chk"></span><span>512h</span></div>
+    </div>
+
     <script>
+        let activeScaleBox = null;
+
         function setActiveTool(btn) {
             document.querySelectorAll('.floating-toolbar .tool-btn').forEach(b => b.classList.remove('active-tool'));
             btn.classList.add('active-tool');
         }
 
-        function toggleMenu(menuId) {
-            event.stopPropagation();
-            const menu = document.getElementById(menuId);
-            const isOpen = menu.classList.contains('open');
-            document.querySelectorAll('.figma-menu').forEach(m => m.classList.remove('open'));
-            if (!isOpen) menu.classList.add('open');
-        }
-
-        window.addEventListener('click', () => {
-            document.querySelectorAll('.figma-menu').forEach(m => m.classList.remove('open'));
-        });
-
-        function selectTool(groupNum, iconHtml, toolName) {
+        function selectMainTool(groupNum, iconHtml, toolName, layerText) {
             const mainBtn = document.getElementById(`main-tool-${groupNum}`);
             mainBtn.innerHTML = iconHtml;
             setActiveTool(mainBtn);
-            
+            updateRightPanel(toolName, layerText);
+            if(window.setToolState) window.setToolState(toolName.toLowerCase());
+        }
+
+        function selectSubTool(groupNum, iconHtml, toolName, layerText, shortcut) {
+            selectMainTool(groupNum, iconHtml, toolName, layerText);
             const menu = document.getElementById(`menu-${groupNum}`);
             if (menu) {
                 menu.querySelectorAll('.menu-item').forEach(item => {
                     const check = item.querySelector('.check');
                     if (check) {
-                        if (item.querySelector('.shortcut').innerText === toolName || (toolName === '' && item.querySelector('.shortcut').innerText === '')) {
+                        if (item.querySelector('.shortcut').innerText === shortcut || (shortcut === '' && item.querySelector('.shortcut').innerText === '')) {
                             check.innerText = '✓';
                         } else {
                             check.innerText = '';
@@ -330,6 +722,125 @@
                 });
             }
         }
+
+        function updateRightPanel(toolName, layerText) {
+            document.getElementById('layer-name').innerText = layerText;
+            const panelPage = document.getElementById('panel-page');
+            const panelFrame = document.getElementById('panel-frame');
+
+            if (toolName === 'Frame') {
+                panelPage.style.display = 'none';
+                panelFrame.style.display = 'block';
+            } else {
+                panelPage.style.display = 'block';
+                panelFrame.style.display = 'none';
+            }
+        }
+
+        function toggleFrameCategory(catId) {
+            const cat = document.getElementById(catId);
+            cat.classList.toggle('open');
+        }
+
+        function toggleMenu(menuId) {
+            event.stopPropagation();
+            closeAllMenus();
+            document.getElementById(menuId).classList.toggle('open');
+        }
+
+        function toggleStylesMenu(event) {
+            event.stopPropagation();
+            closeAllMenus();
+            document.getElementById('styles-menu').classList.toggle('open');
+        }
+
+        function toggleColorPicker(event) {
+            event.stopPropagation();
+            closeAllMenus();
+            document.getElementById('color-picker-modal').classList.toggle('open');
+        }
+
+        function closeColorPicker() {
+            document.getElementById('color-picker-modal').classList.remove('open');
+            document.getElementById('color-source-dropdown').classList.remove('open');
+        }
+
+        function toggleColorSourceMenu(event) {
+            event.stopPropagation();
+            document.getElementById('color-source-dropdown').classList.toggle('open');
+        }
+
+        function selectColorSource(name) {
+            document.getElementById('selected-color-source').innerText = name;
+            document.querySelectorAll('.cs-item').forEach(item => {
+                item.classList.remove('active');
+                const icon = item.querySelector('i');
+                if (item.innerText.includes(name)) {
+                    item.classList.add('active');
+                    icon.className = 'fa-solid fa-check';
+                } else {
+                    icon.className = '';
+                }
+            });
+            document.getElementById('color-source-dropdown').classList.remove('open');
+        }
+
+        function toggleScaleMenu(box, event) {
+            event.stopPropagation();
+            closeAllMenus();
+            activeScaleBox = box;
+            const menu = document.getElementById('scale-menu');
+            const rect = box.getBoundingClientRect();
+            menu.style.top = (rect.bottom + 4) + 'px';
+            menu.style.left = rect.left + 'px';
+            menu.classList.toggle('open');
+        }
+
+        function selectScale(val) {
+            if (activeScaleBox) {
+                activeScaleBox.querySelector('.scale-label').innerText = val;
+            }
+            closeAllMenus();
+        }
+
+        function addExportRow() {
+            const container = document.getElementById('export-container');
+            const newRow = document.createElement('div');
+            newRow.className = 'prop-row export-row';
+            newRow.style.cssText = 'margin-top: 8px;';
+            newRow.innerHTML = `
+                <div class="prop-input-box" style="width: 35%; cursor: pointer;" onclick="toggleScaleMenu(this, event)">
+                    <span class="scale-label">1x</span> <i class="fa-solid fa-chevron-down" style="font-size:9px; margin-left:auto;"></i>
+                </div>
+                <div class="prop-input-box" style="width: 50%;">
+                    <span>PNG</span> <i class="fa-solid fa-chevron-down" style="font-size:9px; margin-left:auto;"></i>
+                </div>
+                <div style="display: flex; gap: 6px; color: #666; align-items: center;">
+                    <i class="fa-solid fa-ellipsis" style="cursor:pointer;"></i>
+                    <i class="fa-solid fa-minus" style="cursor:pointer;" onclick="removeExportRow(this)"></i>
+                </div>
+            `;
+            container.appendChild(newRow);
+        }
+
+        function removeExportRow(btn) {
+            const row = btn.closest('.export-row');
+            if (row) row.remove();
+        }
+
+        function closeAllMenus() {
+            document.querySelectorAll('.figma-menu').forEach(m => m.classList.remove('open'));
+            document.getElementById('styles-menu').classList.remove('open');
+            document.getElementById('scale-menu').classList.remove('open');
+            document.getElementById('color-source-dropdown').classList.remove('open');
+        }
+
+        window.addEventListener('click', (e) => {
+            const colorModal = document.getElementById('color-picker-modal');
+            if (colorModal.contains(e.target) || e.target.id === 'color-preview-btn') return;
+            closeAllMenus();
+            colorModal.classList.remove('open');
+        });
     </script>
     <script type="module" src="/src/main.ts"></script>
 </body>
