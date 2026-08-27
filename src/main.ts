@@ -2,6 +2,11 @@ const canvas = document.getElementById('canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 let isAltPressed = false;
 let hoveredObj: DesignObject | null = null;
+let isFillPickerOpen = false;
+let fillPickerTab = 'solid';
+let fillPickerPos = { x: window.innerWidth - 560, y: 320 };
+let isDraggingFillPicker = false;
+let fillPickerDragOffset = { x: 0, y: 0 };
 
 interface DesignObject {
     id: string;
@@ -13,6 +18,10 @@ interface DesignObject {
     h: number;
     aspectLocked?: boolean;
     fill: string;
+    fillType?: string;
+    fillGradient?: { color1: string, color2: string, type: string };
+    fillOpacity?: number;
+    fillVisible?: boolean;
     opacity: string;
     radius: string;
     stroke?: string;
@@ -83,6 +92,10 @@ function normalizeObject(obj: any): DesignObject {
         h: Number(obj.h) || 10,
         aspectLocked: Boolean(obj.aspectLocked),
         fill: obj.fill || '#D9D9D9',
+        fillType: obj.fillType || 'solid',
+        fillGradient: obj.fillGradient || { color1: '#ffffff', color2: '#000000', type: 'linear' },
+        fillOpacity: obj.fillOpacity ?? 100,
+        fillVisible: obj.fillVisible !== false,
         opacity: obj.opacity ?? '100%',
         radius: obj.radius ?? '0',
         stroke: obj.stroke || '#D0D0D0',
@@ -371,10 +384,49 @@ function applyScaleWithAnchor(obj: DesignObject, newW: number, newH: number, old
     obj.h = newH;
 }
 
+// Управление Fill модальным окном
+(window as any).toggleFillPicker = (event: MouseEvent): void => {
+    event.stopPropagation();
+    isFillPickerOpen = !isFillPickerOpen;
+    renderRightPanel();
+};
+
+(window as any).closeFillPicker = (event: MouseEvent): void => {
+    event.stopPropagation();
+    isFillPickerOpen = false;
+    renderRightPanel();
+};
+
+(window as any).setFillType = (type: string, event?: MouseEvent): void => {
+    event?.stopPropagation();
+    if (!activeObj) return;
+    saveState();
+    activeObj.fillType = type;
+    fillPickerTab = type;
+    renderRightPanel();
+    draw();
+};
+
 (window as any).updateObjFill = (color: string): void => {
     if (!activeObj) return;
     saveState();
     activeObj.fill = color;
+    draw();
+};
+
+(window as any).updateFillOpacity = (val: string): void => {
+    if (!activeObj) return;
+    saveState();
+    activeObj.fillOpacity = Math.max(0, Math.min(100, parseFloat(val) || 100));
+    draw();
+};
+
+(window as any).toggleFillVisibility = (event: MouseEvent): void => {
+    event.stopPropagation();
+    if (!activeObj) return;
+    saveState();
+    activeObj.fillVisible = activeObj.fillVisible === false ? true : false;
+    renderRightPanel();
     draw();
 };
 
@@ -582,6 +634,18 @@ canvas.addEventListener('mousedown', (e: MouseEvent) => {
 });
 
 window.addEventListener('mousemove', (e: MouseEvent) => {
+    if (isDraggingFillPicker) {
+        fillPickerPos.x += e.clientX - lastDragMouse.x;
+        fillPickerPos.y += e.clientY - lastDragMouse.y;
+        lastDragMouse = { x: e.clientX, y: e.clientY };
+        const popup = document.getElementById('fill-picker-popup');
+        if (popup) {
+            popup.style.left = fillPickerPos.x + 'px';
+            popup.style.top = fillPickerPos.y + 'px';
+        }
+        return;
+    }
+
     const wp = screenToWorld(e.clientX, e.clientY);
     hoveredObj = getHitObject(wp);
 
@@ -703,6 +767,7 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
 });
 
 window.addEventListener('mouseup', () => {
+    isDraggingFillPicker = false;
     if (isDrawing && activeObj) {
         if (activeObj.w < 0) { activeObj.x += activeObj.w; activeObj.w = Math.abs(activeObj.w); }
         if (activeObj.h < 0) { activeObj.y += activeObj.h; activeObj.h = Math.abs(activeObj.h); }
@@ -780,17 +845,24 @@ function roundedRectPath(context: CanvasRenderingContext2D, x: number, y: number
 }
 
 function drawObject(obj: DesignObject): void {
-    if (obj.visible === false) return;
+    if (obj.visible === false || obj.fillVisible === false) return;
     ctx.save();
     ctx.translate(obj.x + obj.w / 2, obj.y + obj.h / 2);
     ctx.rotate((obj.rotation || 0) * Math.PI / 180);
     ctx.translate(-obj.w / 2, -obj.h / 2);
-    ctx.globalAlpha = Math.max(0, Math.min(1, parseFloat(String(obj.opacity).replace('%', '')) / 100));
+    ctx.globalAlpha = Math.max(0, Math.min(1, (parseFloat(String(obj.opacity).replace('%', '')) / 100) * ((obj.fillOpacity ?? 100) / 100)));
 
     if (obj.type === 'ellipse') {
         ctx.beginPath();
         ctx.ellipse(obj.w / 2, obj.h / 2, Math.abs(obj.w / 2), Math.abs(obj.h / 2), 0, 0, Math.PI * 2);
-        ctx.fillStyle = obj.fill;
+        if (obj.fillType === 'gradient' && obj.fillGradient) {
+            const grad = ctx.createLinearGradient(0, 0, obj.w, obj.h);
+            grad.addColorStop(0, obj.fillGradient.color1);
+            grad.addColorStop(1, obj.fillGradient.color2);
+            ctx.fillStyle = grad;
+        } else {
+            ctx.fillStyle = obj.fill;
+        }
         ctx.fill();
         ctx.strokeStyle = obj.stroke || '#D0D0D0';
         ctx.lineWidth = obj.strokeWidth || 1;
@@ -813,7 +885,14 @@ function drawObject(obj: DesignObject): void {
             ctx.stroke();
         }
     } else {
-        ctx.fillStyle = obj.fill;
+        if (obj.fillType === 'gradient' && obj.fillGradient) {
+            const grad = ctx.createLinearGradient(0, 0, obj.w, obj.h);
+            grad.addColorStop(0, obj.fillGradient.color1);
+            grad.addColorStop(1, obj.fillGradient.color2);
+            ctx.fillStyle = grad;
+        } else {
+            ctx.fillStyle = obj.fill;
+        }
         roundedRectPath(ctx, 0, 0, obj.w, obj.h, Number(obj.radius) || 0);
         ctx.fill();
         ctx.strokeStyle = obj.isTargetParent ? '#0D99FF' : (obj.stroke || '#CCCCCC');
@@ -951,7 +1030,6 @@ function draw(): void {
             cy: activeObj.y + activeObj.h / 2
         };
 
-        // Если курсор наведен на другой объект (не на сам активный), меряем расстояние до него
         let targetBounds: { left: number, right: number, top: number, bottom: number };
         if (hoveredObj && hoveredObj.id !== activeObj.id) {
             targetBounds = {
@@ -1061,6 +1139,7 @@ function ensureLayerStyles(): void {
     const style = document.createElement('style');
     style.id = 'draftify-layer-styles';
     style.textContent = `
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap');
         .layers-tree { font-size:12px; user-select:none; }
         .layer-row { height:28px; display:flex; align-items:center; gap:5px; border-radius:4px; cursor:pointer; color:#333; margin:1px 4px; position:relative; }
         .layer-row:hover { background:#f1f1f1; }
@@ -1347,8 +1426,76 @@ function appearancePanel(): string {
 
 function fillPanel(): string {
     if (!activeObj) return `<div class="tool-context">No selection.</div>`;
-    return `<div class="rp-row"><span class="rp-label">Fill</span><input class="rp-color" type="color" value="${/^#([0-9a-f]{6})$/i.test(activeObj.fill) ? activeObj.fill : '#ffffff'}" oninput="updateObjFill(this.value)"><input class="rp-input" type="text" value="${escapeHtml(activeObj.fill)}" oninput="updateObjFill(this.value)"></div>`;
+    const fColor = activeObj.fill || '#D9D9D9';
+    const fOpacity = activeObj.fillOpacity ?? 100;
+    const isVisible = activeObj.fillVisible !== false;
+
+    let pickerHtml = '';
+    if (isFillPickerOpen) {
+        pickerHtml = `
+            <div id="fill-picker-popup" onmousedown="window.startDraggingFill(event)" style="position:fixed; left:${fillPickerPos.x}px; top:${fillPickerPos.y}px; background:#fff; border:1px solid #ddd; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,0.2); width:260px; z-index:99999; font-size:12px; user-select:none;" onclick="event.stopPropagation()">
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid #eee; cursor:move; background:#fafafa; border-top-left-radius:10px; border-top-right-radius:10px;">
+                    <div style="display:flex; gap:12px; font-weight:600; font-size:12px;">
+                        <span style="cursor:pointer; color:${fillPickerTab==='solid'||fillPickerTab==='gradient'||fillPickerTab==='pattern'||fillPickerTab==='image'||fillPickerTab==='video'||fillPickerTab==='blend'?'#000':'#888'}" onclick="window.setFillType('solid', event)">Custom</span>
+                        <span style="cursor:pointer; color:${fillPickerTab==='shared'?'#000':'#888'}" onclick="window.setFillType('shared', event)">Libraries</span>
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <i class="fa-solid fa-xmark" style="cursor:pointer; color:#777; font-size:14px; padding:2px;" onclick="window.closeFillPicker(event)" title="Close"></i>
+                    </div>
+                </div>
+
+                <div style="padding:12px;" onclick="event.stopPropagation()">
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #eee; padding-bottom:10px; margin-bottom:10px; color:#555; font-size:14px;">
+                        <i class="fa-solid fa-square" style="cursor:pointer; color:${fillPickerTab==='solid'?'#0d99ff':'#777'}" onclick="window.setFillType('solid', event)" title="Solid"></i>
+                        <i class="fa-solid fa-circle-half-stroke" style="cursor:pointer; color:${fillPickerTab==='gradient'?'#0d99ff':'#777'}" onclick="window.setFillType('gradient', event)" title="Gradient"></i>
+                        <i class="fa-solid fa-border-all" style="cursor:pointer; color:${fillPickerTab==='pattern'?'#0d99ff':'#777'}" onclick="window.setFillType('pattern', event)" title="Pattern"></i>
+                        <i class="fa-solid fa-image" style="cursor:pointer; color:${fillPickerTab==='image'?'#0d99ff':'#777'}" onclick="window.setFillType('image', event)" title="Image"></i>
+                        <i class="fa-solid fa-video" style="cursor:pointer; color:${fillPickerTab==='video'?'#0d99ff':'#777'}" onclick="window.setFillType('video', event)" title="Video"></i>
+                        <i class="fa-solid fa-share-nodes" style="cursor:pointer; color:${fillPickerTab==='shared'?'#0d99ff':'#777'}" onclick="window.setFillType('shared', event)" title="Shared"></i>
+                        <i class="fa-solid fa-droplet" style="cursor:pointer; color:${fillPickerTab==='blend'?'#0d99ff':'#777'}" onclick="window.setFillType('blend', event)" title="Blend Mode"></i>
+                    </div>
+
+                    ${activeObj.fillType === 'gradient' ? `
+                        <div style="margin-bottom:8px; font-weight:500;">Gradient Colors:</div>
+                        <div style="display:flex; gap:6px; margin-bottom:8px;">
+                            <input type="color" value="${activeObj.fillGradient?.color1 || '#ffffff'}" oninput="activeObj.fillGradient.color1=this.value;draw();" style="flex:1; height:30px; border:1px solid #ddd; border-radius:4px; background:none;">
+                            <input type="color" value="${activeObj.fillGradient?.color2 || '#000000'}" oninput="activeObj.fillGradient.color2=this.value;draw();" style="flex:1; height:30px; border:1px solid #ddd; border-radius:4px; background:none;">
+                        </div>
+                    ` : `
+                        <input type="color" value="${/^#([0-9a-f]{6})$/i.test(fColor) ? fColor : '#ffffff'}" oninput="updateObjFill(this.value)" style="width:100%; height:140px; border:none; border-radius:6px; cursor:pointer; margin-bottom:10px; background:transparent;">
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <input class="rp-input" type="text" value="${escapeHtml(fColor)}" oninput="updateObjFill(this.value)">
+                            <input class="rp-input" type="number" value="${fOpacity}" min="0" max="100" oninput="updateFillOpacity(this.value)" style="width:50px;">%
+                        </div>
+                    `}
+                </div>
+            </div>
+        `;
+    }
+
+    return `
+        <div class="rp-row" style="position:relative;">
+            <div style="width:18px;height:18px;background:${fColor};border:1px solid #ccc;border-radius:3px;cursor:pointer;" onclick="window.toggleFillPicker(event)"></div>
+            <input class="rp-input" type="text" value="${escapeHtml(fColor)}" oninput="updateObjFill(this.value)">
+            <input class="rp-input" type="number" value="${fOpacity}" min="0" max="100" oninput="updateFillOpacity(this.value)" style="width:42px;flex:none;">
+            <span style="font-size:10px;color:#777;">%</span>
+            <i class="fa-solid ${isVisible ? 'fa-eye' : 'fa-eye-slash'}" style="cursor:pointer;color:#777;padding:0 4px;" onclick="window.toggleFillVisibility(event)" title="Toggle visibility"></i>
+            <i class="fa-solid fa-minus" style="cursor:pointer;color:#999;" onclick="window.updateObjFill('transparent')" title="Remove fill"></i>
+            ${pickerHtml}
+        </div>
+    `;
 }
+
+// Глобальная функция для старта перетаскивания
+(window as any).startDraggingFill = (e: MouseEvent): void => {
+    // Проверяем, что кликнули именно по шапке, а не по внутренним элементам управления (инпутам/иконкам)
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'INPUT' || target.tagName === 'I' || target.tagName === 'SPAN' && target.closest('.fa-xmark')) return;
+    
+    isDraggingFillPicker = true;
+    lastDragMouse = { x: e.clientX, y: e.clientY };
+    e.stopPropagation();
+};
 
 function strokePanel(): string {
     if (!activeObj) return `<div class="tool-context">No selection.</div>`;
@@ -1433,6 +1580,17 @@ function renderRightPanel(): void {
     const panel = document.getElementById('right-panel-content');
     if (!panel) return;
     ensureLayerStyles();
+    
+    // Обновляем шапку с логотипом DRYFTIFY (#2759FD, более округлый шрифт Nunito) слева от названия документа
+    const headerTitle = document.querySelector('.header-title, header .title, .file-title') || document.querySelector('header') || document.querySelector('.top-bar');
+    if (headerTitle && !document.getElementById('dryftify-logo-brand')) {
+        const logoSpan = document.createElement('span');
+        logoSpan.id = 'dryftify-logo-brand';
+        logoSpan.style.cssText = "font-family: 'Nunito', 'Quicksand', sans-serif; font-weight: 800; font-size: 15px; color: #2759FD; letter-spacing: 0.8px; margin-right: 12px; border-radius: 6px;";
+        logoSpan.textContent = 'DRYFTIFY';
+        headerTitle.prepend(logoSpan);
+    }
+
     let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong>${selectedObjectTitle()}</strong><span style="font-size:10px;color:#999">${escapeHtml(currentTool)}</span></div>`;
 
     if (activeObj) {
@@ -1519,6 +1677,12 @@ let openedToolbarMenu: HTMLElement | null = null;
 
 window.addEventListener('click', (e: MouseEvent) => {
     const target = e.target as HTMLElement;
+    if (!target.closest('#fill-picker-popup') && !target.closest('.rp-row div[style*="background"]')) {
+        if (isFillPickerOpen) {
+            isFillPickerOpen = false;
+            renderRightPanel();
+        }
+    }
     if (target.closest('.tool-group') || target.closest('.figma-menu') || target.closest('.styles-dropdown-menu')) return;
     document.querySelectorAll('.figma-menu.open').forEach(m => m.classList.remove('open'));
 });
