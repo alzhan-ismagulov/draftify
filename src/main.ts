@@ -1,6 +1,7 @@
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 let isAltPressed = false;
+let hoveredObj: DesignObject | null = null;
 
 interface DesignObject {
     id: string;
@@ -581,6 +582,9 @@ canvas.addEventListener('mousedown', (e: MouseEvent) => {
 });
 
 window.addEventListener('mousemove', (e: MouseEvent) => {
+    const wp = screenToWorld(e.clientX, e.clientY);
+    hoveredObj = getHitObject(wp);
+
     if (isAltPressed && activeObj) {
         draw();
     }
@@ -593,7 +597,6 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
     if (['frame', 'rectangle', 'section', 'slice', 'ellipse', 'line', 'arrow'].includes(tool)) {
         canvas.style.cursor = 'crosshair';
         if (isDrawing && activeObj) {
-            const wp = screenToWorld(e.clientX, e.clientY);
             activeObj.w = wp.x - activeObj.x;
             activeObj.h = wp.y - activeObj.y;
             draw();
@@ -690,7 +693,6 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
     }
 
     if (tool === 'move') {
-        const wp = screenToWorld(e.clientX, e.clientY);
         const hit = getHitObject(wp);
         if (hit) {
             const zone = getInteractionZone(hit, mx, my);
@@ -949,49 +951,68 @@ function draw(): void {
             cy: activeObj.y + activeObj.h / 2
         };
 
-        const parent = getObjectById(activeObj.parentId);
-        const containerBounds = parent 
-            ? { left: parent.x, right: parent.x + parent.w, top: parent.y, bottom: parent.y + parent.h }
-            : { left: -camera.x / camera.zoom, right: (canvas.width - camera.x) / camera.zoom, top: -camera.y / camera.zoom, bottom: (canvas.height - camera.y) / camera.zoom };
-
-        const topDist = Math.round(activeBounds.top - containerBounds.top);
-        if (topDist > 0) {
-            const s1 = worldToScreen(activeBounds.cx, containerBounds.top);
-            const s2 = worldToScreen(activeBounds.cx, containerBounds.top + topDist);
-            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-            ctx.fillRect(s1.x - 18, (s1.y + s2.y) / 2 - 9, 36, 18);
-            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(String(topDist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#F24822';
+        // Если курсор наведен на другой объект (не на сам активный), меряем расстояние до него
+        let targetBounds: { left: number, right: number, top: number, bottom: number };
+        if (hoveredObj && hoveredObj.id !== activeObj.id) {
+            targetBounds = {
+                left: hoveredObj.x,
+                right: hoveredObj.x + hoveredObj.w,
+                top: hoveredObj.y,
+                bottom: hoveredObj.y + hoveredObj.h
+            };
+        } else {
+            const parent = getObjectById(activeObj.parentId);
+            targetBounds = parent 
+                ? { left: parent.x, right: parent.x + parent.w, top: parent.y, bottom: parent.y + parent.h }
+                : { left: -camera.x / camera.zoom, right: (canvas.width - camera.x) / camera.zoom, top: -camera.y / camera.zoom, bottom: (canvas.height - camera.y) / camera.zoom };
         }
 
-        const bottomDist = Math.round(containerBounds.bottom - activeBounds.bottom);
-        if (bottomDist > 0) {
+        const topDist = Math.round(activeBounds.top - targetBounds.top);
+        if (topDist !== 0) {
+            const s1 = worldToScreen(activeBounds.cx, targetBounds.top);
+            const s2 = worldToScreen(activeBounds.cx, activeBounds.top);
+            if (s1.y !== s2.y) {
+                ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+                ctx.fillRect(s1.x - 18, (s1.y + s2.y) / 2 - 9, 36, 18);
+                ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(Math.abs(topDist)), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#F24822';
+            }
+        }
+
+        const bottomDist = Math.round(targetBounds.bottom - activeBounds.bottom);
+        if (bottomDist !== 0) {
             const s1 = worldToScreen(activeBounds.cx, activeBounds.bottom);
-            const s2 = worldToScreen(activeBounds.cx, containerBounds.bottom);
-            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-            ctx.fillRect(s1.x - 18, (s1.y + s2.y) / 2 - 9, 36, 18);
-            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(String(bottomDist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#F24822';
+            const s2 = worldToScreen(activeBounds.cx, targetBounds.bottom);
+            if (s1.y !== s2.y) {
+                ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+                ctx.fillRect(s1.x - 18, (s1.y + s2.y) / 2 - 9, 36, 18);
+                ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(Math.abs(bottomDist)), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#F24822';
+            }
         }
 
-        const leftDist = Math.round(activeBounds.left - containerBounds.left);
-        if (leftDist > 0) {
-            const s1 = worldToScreen(containerBounds.left, activeBounds.cy);
+        const leftDist = Math.round(activeBounds.left - targetBounds.left);
+        if (leftDist !== 0) {
+            const s1 = worldToScreen(targetBounds.left, activeBounds.cy);
             const s2 = worldToScreen(activeBounds.left, activeBounds.cy);
-            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-            ctx.fillRect((s1.x + s2.x) / 2 - 18, s1.y - 9, 36, 18);
-            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(String(leftDist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#F24822';
+            if (s1.x !== s2.x) {
+                ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+                ctx.fillRect((s1.x + s2.x) / 2 - 18, s1.y - 9, 36, 18);
+                ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(Math.abs(leftDist)), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#F24822';
+            }
         }
 
-        const rightDist = Math.round(containerBounds.right - activeBounds.right);
-        if (rightDist > 0) {
+        const rightDist = Math.round(targetBounds.right - activeBounds.right);
+        if (rightDist !== 0) {
             const s1 = worldToScreen(activeBounds.right, activeBounds.cy);
-            const s2 = worldToScreen(containerBounds.right, activeBounds.cy);
-            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-            ctx.fillRect((s1.x + s2.x) / 2 - 18, s1.y - 9, 36, 18);
-            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(String(rightDist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#F24822';
+            const s2 = worldToScreen(targetBounds.right, activeBounds.cy);
+            if (s1.x !== s2.x) {
+                ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+                ctx.fillRect((s1.x + s2.x) / 2 - 18, s1.y - 9, 36, 18);
+                ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(Math.abs(rightDist)), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#F24822';
+            }
         }
 
         ctx.restore();
