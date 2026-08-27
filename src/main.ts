@@ -8,7 +8,7 @@ let activeObj: any = null;
 
 let currentTool = 'move';
 (window as any).setToolState = (tool: string) => { 
-    currentTool = tool.toLowerCase(); 
+    currentTool = tool.toLowerCase().trim(); 
     if (currentTool === 'frame' || currentTool === 'rectangle') {
         canvas.style.cursor = 'crosshair';
     } else {
@@ -35,9 +35,12 @@ resize();
 
 function screenToWorld(sx: number, sy: number) {
     const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    
     return {
-        x: ((sx - rect.left) - camera.x) / camera.zoom,
-        y: ((sy - rect.top) - camera.y) / camera.zoom
+        x: (((sx - rect.left) * scaleX) - camera.x) / camera.zoom,
+        y: (((sy - rect.top) * scaleY) - camera.y) / camera.zoom
     };
 }
 
@@ -73,7 +76,7 @@ function getHandles() {
     if (!activeObj) return null;
     const p1 = worldToScreen(activeObj.x, activeObj.y);
     const p2 = worldToScreen(activeObj.x + activeObj.w, activeObj.y + activeObj.h);
-    const sz = 10; // Зона захвата мышкой
+    const sz = 16; // зона попадания; визуальные маркеры рисуются отдельно
     
     return {
         TL: { x: p1.x, y: p1.y, w: sz, h: sz, cursor: 'nwse-resize' },
@@ -87,40 +90,210 @@ function getHandles() {
     };
 }
 
-canvas.addEventListener('mousedown', (e) => {
-    const worldPos = screenToWorld(e.clientX, e.clientY);
 
-    // 1. Проверяем клик по ручкам изменения размера
-    const handles = getHandles();
-    if (handles) {
-        for (let key in handles) {
-            const h = (handles as any)[key];
-            if (e.clientX >= h.x - h.w && e.clientX <= h.x + h.w &&
-                e.clientY >= h.y - h.h && e.clientY <= h.y + h.h) {
-                activeResizeHandle = key;
-                startMouse = { x: e.clientX, y: e.clientY };
-                objStart = { x: activeObj.x, y: activeObj.y, w: activeObj.w, h: activeObj.h };
-                return;
-            }
+function getObjectBounds(obj: any) {
+    const p1 = worldToScreen(obj.x, obj.y);
+    const p2 = worldToScreen(obj.x + obj.w, obj.y + obj.h);
+
+    return {
+        left: Math.min(p1.x, p2.x),
+        right: Math.max(p1.x, p2.x),
+        top: Math.min(p1.y, p2.y),
+        bottom: Math.max(p1.y, p2.y)
+    };
+}
+
+function isPointInsideObject(obj: any, worldPos: { x: number, y: number }) {
+    const left = Math.min(obj.x, obj.x + obj.w);
+    const right = Math.max(obj.x, obj.x + obj.w);
+    const top = Math.min(obj.y, obj.y + obj.h);
+    const bottom = Math.max(obj.y, obj.y + obj.h);
+
+    return worldPos.x >= left && worldPos.x <= right &&
+           worldPos.y >= top && worldPos.y <= bottom;
+}
+
+/**
+ * Определяет, над какой зоной объекта находится курсор.
+ * Углы имеют приоритет над сторонами.
+ *
+ * Возвращает:
+ *  - TL/TR/BL/BR — угол
+ *  - ML/MR/TC/BC — сторона
+ *  - MOVE — тело объекта
+ *  - null — вне объекта
+ */
+function getInteractionZone(obj: any, mx: number, my: number): string | null {
+    if (!obj) return null;
+
+    const bounds = getObjectBounds(obj);
+    const handleSize = 16;
+    const half = handleSize / 2;
+
+    const corners = {
+        TL: { x: bounds.left, y: bounds.top, cursor: 'nwse-resize' },
+        TR: { x: bounds.right, y: bounds.top, cursor: 'nesw-resize' },
+        BL: { x: bounds.left, y: bounds.bottom, cursor: 'nesw-resize' },
+        BR: { x: bounds.right, y: bounds.bottom, cursor: 'nwse-resize' }
+    };
+
+    // Сначала углы — это важно для Figma-подобного поведения.
+    for (const key of Object.keys(corners)) {
+        const h = (corners as any)[key];
+        if (mx >= h.x - half && mx <= h.x + half &&
+            my >= h.y - half && my <= h.y + half) {
+            return key;
         }
     }
 
-    // 2. Проверяем перетаскивание объекта
-    if (activeObj && worldPos.x >= activeObj.x && worldPos.x <= activeObj.x + activeObj.w &&
-        worldPos.y >= activeObj.y && worldPos.y <= activeObj.y + activeObj.h && currentTool === 'move') {
-        isDraggingObj = true;
+    // Затем границы. Зона немного шире самой линии,
+    // чтобы по ней было удобно попадать мышкой.
+    const tolerance = 6;
+
+    const nearLeft = Math.abs(mx - bounds.left) <= tolerance &&
+                     my >= bounds.top - tolerance &&
+                     my <= bounds.bottom + tolerance;
+
+    const nearRight = Math.abs(mx - bounds.right) <= tolerance &&
+                      my >= bounds.top - tolerance &&
+                      my <= bounds.bottom + tolerance;
+
+    const nearTop = Math.abs(my - bounds.top) <= tolerance &&
+                    mx >= bounds.left - tolerance &&
+                    mx <= bounds.right + tolerance;
+
+    const nearBottom = Math.abs(my - bounds.bottom) <= tolerance &&
+                       mx >= bounds.left - tolerance &&
+                       mx <= bounds.right + tolerance;
+
+    if (nearLeft) return 'ML';
+    if (nearRight) return 'MR';
+    if (nearTop) return 'TC';
+    if (nearBottom) return 'BC';
+
+    const worldPos = screenToWorld(
+        canvas.getBoundingClientRect().left + mx,
+        canvas.getBoundingClientRect().top + my
+    );
+
+    if (isPointInsideObject(obj, worldPos)) {
+        return 'MOVE';
+    }
+
+    return null;
+}
+
+function setCursorForZone(zone: string | null) {
+    switch (zone) {
+        case 'TL':
+        case 'BR':
+            canvas.style.cursor = 'nwse-resize';
+            break;
+
+        case 'TR':
+        case 'BL':
+            canvas.style.cursor = 'nesw-resize';
+            break;
+
+        case 'ML':
+        case 'MR':
+            canvas.style.cursor = 'ew-resize';
+            break;
+
+        case 'TC':
+        case 'BC':
+            canvas.style.cursor = 'ns-resize';
+            break;
+
+        case 'MOVE':
+            canvas.style.cursor = 'move';
+            break;
+
+        default:
+            canvas.style.cursor = 'default';
+    }
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+
+    const tool = currentTool.toLowerCase();
+
+    // Если активен инструмент Move / Hand Tool / Scale
+    if (tool === 'move' || tool === 'hand tool' || tool === 'scale') {
+        // Работаем с объектом под курсором. Сейчас редактор поддерживает
+        // один объект, но логика рассчитана на массив objects.
+        let hitObj: any = null;
+
+        for (let i = objects.length - 1; i >= 0; i--) {
+            const candidate = objects[i];
+            if (isPointInsideObject(candidate, worldPos)) {
+                hitObj = candidate;
+                break;
+            }
+        }
+
+        // Если кликнули по объекту, делаем его активным.
+        if (hitObj) {
+            if (activeObj !== hitObj) {
+                activeObj = hitObj;
+                (window as any).activeObj = activeObj;
+                draw();
+            }
+
+            const zone = getInteractionZone(activeObj, mx, my);
+
+            // Resize начинается только по границе/углу.
+            if (zone && zone !== 'MOVE') {
+                activeResizeHandle = zone;
+                startMouse = { x: e.clientX, y: e.clientY };
+                objStart = {
+                    x: activeObj.x,
+                    y: activeObj.y,
+                    w: activeObj.w,
+                    h: activeObj.h
+                };
+                return;
+            }
+
+            // Внутри объекта — Move.
+            if (zone === 'MOVE') {
+                isDraggingObj = true;
+                startMouse = { x: e.clientX, y: e.clientY };
+                objStart = {
+                    x: activeObj.x,
+                    y: activeObj.y,
+                    w: activeObj.w,
+                    h: activeObj.h
+                };
+                return;
+            }
+        }
+
+        // Клик вне объекта снимает выделение, как в Figma.
+        if (activeObj) {
+            activeObj = null;
+            (window as any).activeObj = null;
+            restorePagePanel();
+            draw();
+        }
+
+        isPanning = true;
         startMouse = { x: e.clientX, y: e.clientY };
-        objStart = { x: activeObj.x, y: activeObj.y, w: activeObj.w, h: activeObj.h };
         return;
     }
 
-    // 3. Создание нового объекта
-    if (currentTool === 'rectangle' || currentTool === 'frame') {
+    // РЕЖИМ СОЗДАНИЯ ОБЪЕКТА (строго rectangle или frame)
+    if (tool === 'rectangle' || tool === 'frame') {
         isDrawing = true;
-        const isFrame = currentTool === 'frame';
+        const isFrame = tool === 'frame';
         
         activeObj = {
-            type: currentTool,
+            type: tool,
             name: isFrame ? 'Frame 1' : 'Rectangle 1',
             x: worldPos.x,
             y: worldPos.y,
@@ -133,29 +306,31 @@ canvas.addEventListener('mousedown', (e) => {
 
         startMouse = { x: e.clientX, y: e.clientY };
         draw();
-    } else {
-        isPanning = true;
-        startMouse = { x: e.clientX, y: e.clientY };
     }
 });
 
 window.addEventListener('mousemove', (e) => {
-    // Управление курсором при наведении на границы/маркеры активного объекта
-    if (!activeResizeHandle && !isDrawing && !isDraggingObj && !isPanning && activeObj && currentTool === 'move') {
-        const handles = getHandles();
-        let hovered = false;
-        if (handles) {
-            for (let key in handles) {
-                const h = (handles as any)[key];
-                if (e.clientX >= h.x - h.w && e.clientX <= h.x + h.w &&
-                    e.clientY >= h.y - h.h && e.clientY <= h.y + h.h) {
-                    canvas.style.cursor = h.cursor; // Меняем на двунаправленные стрелки
-                    hovered = true;
-                    break;
-                }
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const tool = currentTool.toLowerCase();
+
+    if (!activeResizeHandle && !isDrawing && !isDraggingObj && !isPanning && tool === 'move') {
+        const worldPos = screenToWorld(e.clientX, e.clientY);
+        let hoveredObj: any = null;
+
+        // Ищем объект под курсором.
+        for (let i = objects.length - 1; i >= 0; i--) {
+            if (isPointInsideObject(objects[i], worldPos)) {
+                hoveredObj = objects[i];
+                break;
             }
         }
-        if (!hovered) {
+
+        if (hoveredObj) {
+            const zone = getInteractionZone(hoveredObj, mx, my);
+            setCursorForZone(zone);
+        } else {
             canvas.style.cursor = 'default';
         }
     }
@@ -245,7 +420,20 @@ window.addEventListener('mouseup', () => {
             
             const rightPanel = document.getElementById('right-panel-content');
             if (rightPanel && activeObj) {
-                rightPanel.innerHTML = `
+                // ВАЖНО: не заменяем innerHTML всего правого сайдбара.
+                // Иначе уничтожаются существующие панели и меню.
+                const oldObjectPanel = document.getElementById('panel-object');
+                if (oldObjectPanel) oldObjectPanel.remove();
+
+                const pagePanel = document.getElementById('panel-page');
+                const framePanel = document.getElementById('panel-frame');
+
+                if (pagePanel) pagePanel.style.display = 'none';
+                if (framePanel) framePanel.style.display = 'none';
+
+                const objectPanel = document.createElement('div');
+                objectPanel.id = 'panel-object';
+                objectPanel.innerHTML = `
                     <div id="panel-object">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                             <div style="display: flex; background: #f0f0f0; border-radius: 6px; padding: 2px;">
@@ -288,6 +476,7 @@ window.addEventListener('mouseup', () => {
                         </div>
                     </div>
                 `;
+                rightPanel.appendChild(objectPanel);
             }
 
             const layerContainer = document.querySelector('.left-panel .panel-section:nth-child(2)');
@@ -295,6 +484,25 @@ window.addEventListener('mouseup', () => {
                 const iconClass = activeObj.type === 'frame' ? 'fa-solid fa-hashtag' : 'fa-regular fa-square';
                 layerContainer.innerHTML = `<div class="panel-title">Layers</div><div class="layer-item active"><i class="${iconClass}" style="font-size:11px;"></i><span>${activeObj.name}</span></div>`;
             }
+        }
+    }
+
+    // После завершения создания объекта автоматически переключаемся
+    // в Move, как в Figma. Объект остаётся выделенным.
+    if (isDrawing && activeObj) {
+        currentTool = 'move';
+
+        // Обновляем состояние курсора.
+        canvas.style.cursor = 'move';
+
+        // Обновляем только визуальное состояние кнопки Move.
+        // Не вызываем selectMainTool(), потому что она перестраивает
+        // правую панель и тем самым стирает свойства только что созданного объекта.
+        const moveButton = document.getElementById('main-tool-1');
+        if (moveButton) {
+            document.querySelectorAll('.floating-toolbar .tool-btn')
+                .forEach(b => b.classList.remove('active-tool'));
+            moveButton.classList.add('active-tool');
         }
     }
 
@@ -354,15 +562,49 @@ function draw() {
         ctx.lineWidth = 1.5;
         ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
 
+        // Маркеры видны только у выделенного объекта.
+        // Размер визуального квадрата меньше зоны попадания мыши.
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#0d99ff';
         ctx.lineWidth = 1.5;
 
+        const visualSize = 8;
+
         for (let key in handles) {
             const h = (handles as any)[key];
-            ctx.fillRect(h.x - h.w/2, h.y - h.h/2, h.w, h.h);
-            ctx.strokeRect(h.x - h.w/2, h.y - h.h/2, h.w, h.h);
+            ctx.fillRect(
+                h.x - visualSize / 2,
+                h.y - visualSize / 2,
+                visualSize,
+                visualSize
+            );
+            ctx.strokeRect(
+                h.x - visualSize / 2,
+                h.y - visualSize / 2,
+                visualSize,
+                visualSize
+            );
         }
+    }
+}
+
+
+function restorePagePanel() {
+    const objectPanel = document.getElementById('panel-object');
+    const pagePanel = document.getElementById('panel-page');
+    const framePanel = document.getElementById('panel-frame');
+
+    if (objectPanel) objectPanel.remove();
+
+    if (pagePanel) pagePanel.style.display = '';
+    if (framePanel) framePanel.style.display = 'none';
+
+    const layerContainer = document.querySelector('.left-panel .panel-section:nth-child(2)');
+    if (layerContainer) {
+        layerContainer.innerHTML = `
+            <div class="panel-title">Layers</div>
+            <div id="layer-name" style="color: #555;">Page</div>
+        `;
     }
 }
 
