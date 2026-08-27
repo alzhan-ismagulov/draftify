@@ -10,6 +10,7 @@ interface DesignObject {
     y: number;
     w: number;
     h: number;
+    aspectLocked?: boolean;
     fill: string;
     opacity: string;
     radius: string;
@@ -29,6 +30,9 @@ interface DesignObject {
     paddingLeft?: number;
     effects?: any[];
     isTargetParent?: boolean;
+    baseW?: number; // Добавь это
+    baseH?: number; // Добавь это
+    anchor?: string; // И добавь это
 }
 
 let objects: DesignObject[] = [];
@@ -76,6 +80,8 @@ function normalizeObject(obj: any): DesignObject {
         y: Number(obj.y) || 0,
         w: Number(obj.w) || 10,
         h: Number(obj.h) || 10,
+        anchor: obj.anchor || 'C',
+        aspectLocked: Boolean(obj.aspectLocked),
         fill: obj.fill || '#D9D9D9',
         opacity: obj.opacity ?? '100%',
         radius: obj.radius ?? '0',
@@ -183,10 +189,6 @@ function assignParent(obj: DesignObject): void {
     }
 }
 
-function detachObject(obj: DesignObject): void {
-    obj.parentId = null;
-}
-
 function moveObjectAndChildren(obj: DesignObject, dx: number, dy: number): void {
     obj.x += dx;
     obj.y += dy;
@@ -253,6 +255,38 @@ function updateInputs(): void {
     draw();
 };
 
+(window as any).toggleAspectLock = (): void => {
+    if (!activeObj) return;
+    saveState();
+    activeObj.aspectLocked = !activeObj.aspectLocked;
+    renderRightPanel();
+};
+
+(window as any).updateDimensionsFromInput = (changed: 'w' | 'h', valueStr: string): void => {
+    if (!activeObj) return;
+    saveState();
+    const val = Math.max(1, parseFloat(valueStr) || 1);
+    const ratio = activeObj.w / activeObj.h;
+
+    if (changed === 'w') {
+        activeObj.w = val;
+        if (activeObj.aspectLocked) {
+            activeObj.h = Math.round(val / ratio);
+            const inputH = document.getElementById('input-h') as HTMLInputElement | null;
+            if (inputH) inputH.value = activeObj.h.toString();
+        }
+    } else {
+        activeObj.h = val;
+        if (activeObj.aspectLocked) {
+            activeObj.w = Math.round(val * ratio);
+            const inputW = document.getElementById('input-w') as HTMLInputElement | null;
+            if (inputW) inputW.value = activeObj.w.toString();
+        }
+    }
+    updateInputs();
+    draw();
+};
+
 (window as any).updateObjFill = (color: string): void => {
     if (!activeObj) return;
     saveState();
@@ -303,14 +337,6 @@ function updateInputs(): void {
     draw();
 };
 
-(window as any).toggleBooleanProperty = (property: string): void => {
-    if (!activeObj) return;
-    saveState();
-    (activeObj as any)[property] = !(activeObj as any)[property];
-    renderRightPanel();
-    draw();
-};
-
 const framePresetsData: Record<string, { name: string, w: number, h: number }[]> = {
     Phone: [
         { name: 'iPhone 17', w: 402, h: 874 },
@@ -318,63 +344,19 @@ const framePresetsData: Record<string, { name: string, w: number, h: number }[]>
         { name: 'iPhone 16', w: 393, h: 852 },
         { name: 'iPhone 16 & 17 Pro Max', w: 440, h: 956 },
         { name: 'iPhone 16 Plus', w: 430, h: 932 },
-        { name: 'iPhone Air', w: 420, h: 912 },
-        { name: 'iPhone 14 & 15 Pro Max', w: 430, h: 932 },
-        { name: 'iPhone 14 & 15 Pro', w: 393, h: 852 },
-        { name: 'iPhone 13 & 14', w: 390, h: 844 },
-        { name: 'iPhone 14 Plus', w: 428, h: 926 },
-        { name: 'Android Compact', w: 412, h: 917 },
-        { name: 'Android Medium', w: 700, h: 840 }
+        { name: 'iPhone Air', w: 420, h: 912 }
     ],
     Tablet: [
         { name: 'iPad mini 8.3', w: 744, h: 1133 },
-        { name: 'Surface Pro 8', w: 1440, h: 960 },
-        { name: 'iPad Pro 11"', w: 834, h: 1194 },
-        { name: 'iPad Pro 12.9"', w: 1024, h: 1366 },
-        { name: 'Android Expanded', w: 1280, h: 800 }
+        { name: 'iPad Pro 11"', w: 834, h: 1194 }
     ],
     Desktop: [
-        { name: 'MacBook Air', w: 1280, h: 832 },
         { name: 'MacBook Pro 14"', w: 1512, h: 982 },
-        { name: 'MacBook Pro 16"', w: 1728, h: 1117 },
-        { name: 'Desktop', w: 1440, h: 1024 },
-        { name: 'Wireframes', w: 1440, h: 1024 },
-        { name: 'TV', w: 1280, h: 720 }
-    ],
-    Presentation: [
-        { name: 'Slide 16:9', w: 1920, h: 1080 },
-        { name: 'Slide 4:3', w: 1024, h: 768 }
-    ],
-    Watch: [
-        { name: 'Apple Watch Series 10 42mm', w: 187, h: 223 },
-        { name: 'Apple Watch Series 10 46mm', w: 208, h: 248 },
-        { name: 'Apple Watch 41mm', w: 176, h: 215 },
-        { name: 'Apple Watch 45mm', w: 198, h: 242 },
-        { name: 'Apple Watch 44mm', w: 184, h: 224 },
-        { name: 'Apple Watch 40mm', w: 162, h: 197 }
+        { name: 'MacBook Pro 16"', w: 1728, h: 1117 }
     ],
     Paper: [
         { name: 'A4', w: 595, h: 842 },
-        { name: 'A5', w: 420, h: 595 },
-        { name: 'A6', w: 297, h: 420 },
-        { name: 'Letter', w: 612, h: 792 },
-        { name: 'Tabloid', w: 792, h: 1224 }
-    ],
-    'Social media': [
-        { name: 'Twitter post', w: 1200, h: 675 },
-        { name: 'Twitter header', w: 1500, h: 500 },
-        { name: 'Facebook post', w: 1200, h: 630 },
-        { name: 'Facebook cover', w: 820, h: 312 },
-        { name: 'Instagram post', w: 1080, h: 1350 },
-        { name: 'Instagram story', w: 1080, h: 1920 },
-        { name: 'Dribbble shot', w: 400, h: 300 },
-        { name: 'Dribbble shot HD', w: 800, h: 600 },
-        { name: 'LinkedIn cover', w: 1584, h: 396 }
-    ],
-    'Figma Community': [
-        { name: 'Plugin icon', w: 128, h: 128 },
-        { name: 'Profile banner', w: 1680, h: 240 },
-        { name: 'Plugin / file cover', w: 1920, h: 1080 }
+        { name: 'A5', w: 420, h: 595 }
     ],
     Archive: []
 };
@@ -425,10 +407,6 @@ function getObjectBounds(obj: DesignObject) {
     return { left: Math.min(p1.x, p2.x), right: Math.max(p1.x, p2.x), top: Math.min(p1.y, p2.y), bottom: Math.max(p1.y, p2.y) };
 }
 
-function isPointInsideObject(obj: DesignObject, worldPos: { x: number, y: number }): boolean {
-    return containsPoint(obj, worldPos);
-}
-
 function getInteractionZone(obj: DesignObject, mx: number, my: number): string | null {
     if (!obj) return null;
     const bounds = getObjectBounds(obj);
@@ -447,7 +425,7 @@ function getInteractionZone(obj: DesignObject, mx: number, my: number): string |
     if (Math.abs(my - bounds.top) <= tolerance && mx >= bounds.left - tolerance && mx <= bounds.right + tolerance) return 'TC';
     if (Math.abs(my - bounds.bottom) <= tolerance && mx >= bounds.left - tolerance && mx <= bounds.right + tolerance) return 'BC';
     const wp = screenToWorld(canvas.getBoundingClientRect().left + mx, canvas.getBoundingClientRect().top + my);
-    return isPointInsideObject(obj, wp) ? 'MOVE' : null;
+    return containsPoint(obj, wp) ? 'MOVE' : null;
 }
 
 function getHitObject(worldPos: { x: number; y: number }): DesignObject | null {
@@ -459,6 +437,46 @@ function getHitObject(worldPos: { x: number; y: number }): DesignObject | null {
         return objects.indexOf(b) - objects.indexOf(a);
     });
     return candidates[0] || null;
+}
+
+function scalePanel(): string {
+    if (!activeObj) return `<div class="tool-context">Select an object to scale.</div>`;
+    const currentScale = (activeObj.w / (activeObj.baseW || activeObj.w)).toFixed(2);
+    const anchor = activeObj.anchor || 'C';
+
+    const getBtnStyle = (pos: string) => {
+        const isSelected = anchor === pos;
+        return isSelected 
+            ? 'background:#0d99ff;color:#fff;border-color:#0d99ff;padding:4px;border-radius:4px;cursor:pointer;' 
+            : 'background:#fff;color:#333;border:1px solid #ddd;padding:4px;border-radius:4px;cursor:pointer;';
+    };
+
+    return `
+        <div class="rp-grid2" style="margin-bottom:8px;">
+            <div class="rp-row"><span class="rp-label">Width</span><input class="rp-input" id="scale-input-w" type="number" value="${Math.round(activeObj.w)}" oninput="window.updateScaleFromInput('w', this.value)"></div>
+            <div class="rp-row"><span class="rp-label">Height</span><input class="rp-input" id="scale-input-h" type="number" value="${Math.round(activeObj.h)}" oninput="window.updateScaleFromInput('h', this.value)"></div>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Scale</div>
+        <div class="rp-row" style="margin-bottom:12px;">
+            <select class="rp-input" onchange="window.updateScaleMultiplier(this.value)">
+                <option value="0.5" ${currentScale === '0.5' ? 'selected' : ''}>0.5x</option>
+                <option value="1" ${currentScale === '1.00' || currentScale === '1' ? 'selected' : ''}>1x</option>
+                <option value="2" ${currentScale === '2.00' || currentScale === '2' ? 'selected' : ''}>2x</option>
+            </select>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Anchor point</div>
+        <div style="display:grid;grid-template-columns:repeat(3, 28px);gap:4px;justify-content:center;background:#f5f5f5;padding:8px;border-radius:6px;">
+            <button style="${getBtnStyle('TL')}" onclick="window.setAnchor('TL')">·</button>
+            <button style="${getBtnStyle('TC')}" onclick="window.setAnchor('TC')">·</button>
+            <button style="${getBtnStyle('TR')}" onclick="window.setAnchor('TR')">·</button>
+            <button style="${getBtnStyle('ML')}" onclick="window.setAnchor('ML')">·</button>
+            <button style="${getBtnStyle('C')}" onclick="window.setAnchor('C')">■</button>
+            <button style="${getBtnStyle('MR')}" onclick="window.setAnchor('MR')">·</button>
+            <button style="${getBtnStyle('BL')}" onclick="window.setAnchor('BL')">·</button>
+            <button style="${getBtnStyle('BC')}" onclick="window.setAnchor('BC')">·</button>
+            <button style="${getBtnStyle('BR')}" onclick="window.setAnchor('BR')">·</button>
+        </div>
+    `;
 }
 
 function beginNewObject(tool: string, worldPos: { x: number; y: number }): void {
@@ -558,17 +576,65 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
         const dy = (e.clientY - startMouse.y) / camera.zoom;
         const oldX = activeObj.x;
         const oldY = activeObj.y;
-        if (activeResizeHandle === 'BR') { activeObj.w = Math.max(10, objStart.w + dx); activeObj.h = Math.max(10, objStart.h + dy); }
-        else if (activeResizeHandle === 'TL') { activeObj.x = objStart.x + dx; activeObj.y = objStart.y + dy; activeObj.w = Math.max(10, objStart.w - dx); activeObj.h = Math.max(10, objStart.h - dy); }
-        else if (activeResizeHandle === 'MR') activeObj.w = Math.max(10, objStart.w + dx);
-        else if (activeResizeHandle === 'ML') { activeObj.x = objStart.x + dx; activeObj.w = Math.max(10, objStart.w - dx); }
-        else if (activeResizeHandle === 'BC') activeObj.h = Math.max(10, objStart.h + dy);
-        else if (activeResizeHandle === 'TC') { activeObj.y = objStart.y + dy; activeObj.h = Math.max(10, objStart.h - dy); }
-        else if (activeResizeHandle === 'TR') { activeObj.y = objStart.y + dy; activeObj.w = Math.max(10, objStart.w + dx); activeObj.h = Math.max(10, objStart.h - dy); }
-        else if (activeResizeHandle === 'BL') { activeObj.x = objStart.x + dx; activeObj.w = Math.max(10, objStart.w - dx); activeObj.h = Math.max(10, objStart.h + dy); }
+        
+        let newW = objStart.w;
+        let newH = objStart.h;
+
+        if (activeResizeHandle === 'BR') { 
+            newW = Math.max(10, objStart.w + dx); 
+            newH = Math.max(10, objStart.h + dy); 
+        }
+        else if (activeResizeHandle === 'TL') { 
+            const tentativeW = Math.max(10, objStart.w - dx);
+            const tentativeH = Math.max(10, objStart.h - dy);
+            activeObj.x = objStart.x + (objStart.w - tentativeW); 
+            activeObj.y = objStart.y + (objStart.h - tentativeH); 
+            newW = tentativeW; 
+            newH = tentativeH; 
+        }
+        else if (activeResizeHandle === 'MR') newW = Math.max(10, objStart.w + dx);
+        else if (activeResizeHandle === 'ML') { 
+            const tentativeW = Math.max(10, objStart.w - dx);
+            activeObj.x = objStart.x + (objStart.w - tentativeW); 
+            newW = tentativeW; 
+        }
+        else if (activeResizeHandle === 'BC') newH = Math.max(10, objStart.h + dy);
+        else if (activeResizeHandle === 'TC') { 
+            const tentativeH = Math.max(10, objStart.h - dy);
+            activeObj.y = objStart.y + (objStart.h - tentativeH); 
+            newH = tentativeH; 
+        }
+        else if (activeResizeHandle === 'TR') { 
+            const tentativeW = Math.max(10, objStart.w + dx);
+            const tentativeH = Math.max(10, objStart.h - dy);
+            activeObj.y = objStart.y + (objStart.h - tentativeH); 
+            newW = tentativeW; 
+            newH = tentativeH; 
+        }
+        else if (activeResizeHandle === 'BL') { 
+            const tentativeW = Math.max(10, objStart.w - dx);
+            const tentativeH = Math.max(10, objStart.h + dy);
+            activeObj.x = objStart.x + (objStart.w - tentativeW); 
+            newW = tentativeW; 
+            newH = tentativeH; 
+        }
+
+        // Если заблокирован Aspect Ratio и тянут за угол — сохраняем пропорции
+        if (activeObj.aspectLocked && ['TL', 'TR', 'BL', 'BR'].includes(activeResizeHandle)) {
+            const ratio = objStart.w / objStart.h;
+            if (Math.abs(dx) > Math.abs(dy)) {
+                newH = Math.max(10, Math.round(newW / ratio));
+            } else {
+                newW = Math.max(10, Math.round(newH * ratio));
+            }
+        }
+
+        activeObj.w = newW;
+        activeObj.h = newH;
+
         translateSubtree(activeObj, activeObj.x - oldX, activeObj.y - oldY);
         updateInputs();
-        draw(); // Плавное обновление размеров в реальном времени при ресайзе
+        draw();
         return;
     }
 
@@ -582,7 +648,7 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
         updatePotentialParentHighlight(e.clientX, e.clientY);
         updateInputs();
         updateLayersPanel();
-        draw(); // Плавное обновление осей и расстояний при перемещении
+        draw();
         return;
     }
 
@@ -602,6 +668,10 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
             if (zone && zone !== 'MOVE') canvas.style.cursor = 'nwse-resize';
             else canvas.style.cursor = 'move';
         } else canvas.style.cursor = 'default';
+
+        if (isAltPressed && activeObj) {
+            draw();
+        }
     }
 });
 
@@ -617,6 +687,14 @@ window.addEventListener('mouseup', () => {
             assignParent(activeObj);
             updateInputs();
         }
+        
+        // Автоматически переключаем инструмент на Move после создания объекта
+        currentTool = 'move';
+        (window as any).setToolState('move');
+        document.querySelectorAll('.floating-toolbar .tool-btn').forEach(b => b.classList.remove('active-tool'));
+        const moveBtn = document.getElementById('main-tool-1');
+        if (moveBtn) { moveBtn.classList.add('active-tool'); moveBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i>'; }
+
         renderRightPanel();
         updateLayersPanel();
     }
@@ -746,29 +824,52 @@ function draw(): void {
     ctx.restore();
 
     if (activeObj) {
-        const p1 = worldToScreen(activeObj.x, activeObj.y);
-        const p2 = worldToScreen(activeObj.x + activeObj.w, activeObj.y + activeObj.h);
-        
         ctx.save();
-        // Рамка выделения
-        ctx.strokeStyle = '#0D99FF';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([]);
-        ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+        ctx.translate(camera.x, camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
 
-        // 1. Размеры снизу объекта (ширина × высота) в реальном времени
+        ctx.translate(activeObj.x + activeObj.w / 2, activeObj.y + activeObj.h / 2);
+        ctx.rotate((activeObj.rotation || 0) * Math.PI / 180);
+        ctx.translate(-activeObj.w / 2, -activeObj.h / 2);
+
+        ctx.strokeStyle = '#0D99FF';
+        ctx.lineWidth = 1.5 / camera.zoom;
+        ctx.setLineDash([]);
+        ctx.strokeRect(0, 0, activeObj.w, activeObj.h);
+
+        const sz = 8 / camera.zoom;
+        const halfSz = sz / 2;
+        const handlesLocal = [
+            { x: -halfSz, y: -halfSz },
+            { x: activeObj.w / 2 - halfSz, y: -halfSz },
+            { x: activeObj.w - halfSz, y: -halfSz },
+            { x: -halfSz, y: activeObj.h / 2 - halfSz },
+            { x: activeObj.w - halfSz, y: activeObj.h / 2 - halfSz },
+            { x: -halfSz, y: activeObj.h - halfSz },
+            { x: activeObj.w / 2 - halfSz, y: activeObj.h - halfSz },
+            { x: activeObj.w - halfSz, y: activeObj.h - halfSz }
+        ];
+
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = '#0D99FF';
+        ctx.lineWidth = 1.5 / camera.zoom;
+        handlesLocal.forEach(h => {
+            ctx.fillRect(h.x, h.y, sz, sz);
+            ctx.strokeRect(h.x, h.y, sz, sz);
+        });
+
         const sizeText = `${Math.round(activeObj.w)} × ${Math.round(activeObj.h)}`;
-        ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = `${11 / camera.zoom}px -apple-system, BlinkMacSystemFont, sans-serif`;
         const textMetrics = ctx.measureText(sizeText);
-        const badgeWidth = textMetrics.width + 12;
-        const badgeHeight = 20;
-        const badgeX = (p1.x + p2.x) / 2 - badgeWidth / 2;
-        const badgeY = Math.max(p1.y, p2.y) + 8;
+        const badgeWidth = textMetrics.width + (12 / camera.zoom);
+        const badgeHeight = 20 / camera.zoom;
+        const badgeX = activeObj.w / 2 - badgeWidth / 2;
+        const badgeY = activeObj.h + (8 / camera.zoom);
 
         ctx.fillStyle = '#0D99FF';
         ctx.beginPath();
         if (ctx.roundRect) {
-            ctx.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, 4);
+            ctx.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, 4 / camera.zoom);
         } else {
             ctx.rect(badgeX, badgeY, badgeWidth, badgeHeight);
         }
@@ -779,35 +880,33 @@ function draw(): void {
         ctx.textBaseline = 'middle';
         ctx.fillText(sizeText, badgeX + badgeWidth / 2, badgeY + badgeHeight / 2);
 
-        // 2. Пунктирные оси от границ объекта наружу (без линий внутри)
+        ctx.restore();
+
+        const p1 = worldToScreen(activeObj.x, activeObj.y);
+        const p2 = worldToScreen(activeObj.x + activeObj.w, activeObj.y + activeObj.h);
         const minX = Math.min(p1.x, p2.x);
         const maxX = Math.max(p1.x, p2.x);
         const minY = Math.min(p1.y, p2.y);
         const maxY = Math.max(p1.y, p2.y);
         const centerX = (minX + maxX) / 2;
         const centerY = (minY + maxY) / 2;
-        
+
+        ctx.save();
         ctx.strokeStyle = 'rgba(13, 153, 255, 0.5)';
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 4]);
 
-        // Вертикальные внешние лучи (вверх и вниз от объекта)
         ctx.beginPath();
         ctx.moveTo(centerX, 0);
         ctx.lineTo(centerX, minY);
         ctx.moveTo(centerX, maxY);
         ctx.lineTo(centerX, canvas.height);
-        ctx.stroke();
-
-        // Горизонтальные внешние лучи (влево и вправо от объекта)
-        ctx.beginPath();
         ctx.moveTo(0, centerY);
         ctx.lineTo(minX, centerY);
         ctx.moveTo(maxX, centerY);
         ctx.lineTo(canvas.width, centerY);
         ctx.stroke();
 
-        // 3. Оранжевые линии до соседних объектов при зажатом Alt
         if (isAltPressed) {
             ctx.setLineDash([]);
             ctx.strokeStyle = '#FF7500';
@@ -832,107 +931,50 @@ function draw(): void {
                     bottom: other.y + other.h
                 };
 
-                // Проверка пересечения по вертикали (для замера расстояний по горизонтали)
                 if (!(activeBounds.bottom <= otherBounds.top || activeBounds.top >= otherBounds.bottom)) {
-                    // Другой объект справа
                     if (otherBounds.left >= activeBounds.right) {
                         const dist = Math.round(otherBounds.left - activeBounds.right);
                         const s1 = worldToScreen(activeBounds.right, activeBounds.cy);
                         const s2 = worldToScreen(otherBounds.left, activeBounds.cy);
-                        
-                        ctx.beginPath();
-                        ctx.moveTo(s1.x, s1.y);
-                        ctx.lineTo(s2.x, s2.y);
-                        ctx.stroke();
-
+                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
                         ctx.fillRect((s1.x + s2.x) / 2 - 14, s1.y - 8, 28, 16);
-                        ctx.fillStyle = '#fff';
-                        ctx.font = '10px sans-serif';
-                        ctx.textAlign = 'center';
-                        ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), (s1.x + s2.x) / 2, s1.y);
-                        ctx.fillStyle = '#FF7500';
+                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillText(String(dist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#FF7500';
                     }
-                    // Другой объект слева
                     if (otherBounds.right <= activeBounds.left) {
                         const dist = Math.round(activeBounds.left - otherBounds.right);
                         const s1 = worldToScreen(otherBounds.right, activeBounds.cy);
                         const s2 = worldToScreen(activeBounds.left, activeBounds.cy);
-                        
-                        ctx.beginPath();
-                        ctx.moveTo(s1.x, s1.y);
-                        ctx.lineTo(s2.x, s2.y);
-                        ctx.stroke();
-
+                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
                         ctx.fillRect((s1.x + s2.x) / 2 - 14, s1.y - 8, 28, 16);
-                        ctx.fillStyle = '#fff';
-                        ctx.font = '10px sans-serif';
-                        ctx.textAlign = 'center';
-                        ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), (s1.x + s2.x) / 2, s1.y);
-                        ctx.fillStyle = '#FF7500';
+                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillText(String(dist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#FF7500';
                     }
                 }
 
-                // Проверка пересечения по горизонтали (для замера расстояний по вертикали)
                 if (!(activeBounds.right <= otherBounds.left || activeBounds.left >= otherBounds.right)) {
-                    // Другой объект снизу
                     if (otherBounds.top >= activeBounds.bottom) {
                         const dist = Math.round(otherBounds.top - activeBounds.bottom);
                         const s1 = worldToScreen(activeBounds.cx, activeBounds.bottom);
                         const s2 = worldToScreen(activeBounds.cx, otherBounds.top);
-                        
-                        ctx.beginPath();
-                        ctx.moveTo(s1.x, s1.y);
-                        ctx.lineTo(s2.x, s2.y);
-                        ctx.stroke();
-
+                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
                         ctx.fillRect(s1.x - 14, (s1.y + s2.y) / 2 - 8, 28, 16);
-                        ctx.fillStyle = '#fff';
-                        ctx.font = '10px sans-serif';
-                        ctx.textAlign = 'center';
-                        ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), s1.x, (s1.y + s2.y) / 2);
-                        ctx.fillStyle = '#FF7500';
+                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillText(String(dist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#FF7500';
                     }
-                    // Другой объект сверху
                     if (otherBounds.bottom <= activeBounds.top) {
                         const dist = Math.round(activeBounds.top - otherBounds.bottom);
                         const s1 = worldToScreen(activeBounds.cx, otherBounds.bottom);
                         const s2 = worldToScreen(activeBounds.cx, activeBounds.top);
-                        
-                        ctx.beginPath();
-                        ctx.moveTo(s1.x, s1.y);
-                        ctx.lineTo(s2.x, s2.y);
-                        ctx.stroke();
-
+                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
                         ctx.fillRect(s1.x - 14, (s1.y + s2.y) / 2 - 8, 28, 16);
-                        ctx.fillStyle = '#fff';
-                        ctx.font = '10px sans-serif';
-                        ctx.textAlign = 'center';
-                        ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), s1.x, (s1.y + s2.y) / 2);
-                        ctx.fillStyle = '#FF7500';
+                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                        ctx.fillText(String(dist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#FF7500';
                     }
                 }
             });
         }
-
         ctx.restore();
-        const handles = getHandles();
-        if (handles) {
-            ctx.save();
-            ctx.fillStyle = '#fff';
-            ctx.strokeStyle = '#0D99FF';
-            ctx.lineWidth = 1.5;
-            const visualSize = 8;
-            Object.keys(handles).forEach(key => {
-                const h = (handles as any)[key];
-                ctx.fillRect(h.x - visualSize / 2, h.y - visualSize / 2, visualSize, visualSize);
-                ctx.strokeRect(h.x - visualSize / 2, h.y - visualSize / 2, visualSize, visualSize);
-            });
-            ctx.restore();
-        }
     }
 }
 
@@ -1077,9 +1119,6 @@ function installLayerDnD(): void {
         }
         dropTargetId = target.id;
     });
-    container.addEventListener('dragleave', (e) => {
-        if (!(e.target as HTMLElement).closest('.layer-row')) return;
-    });
     container.addEventListener('drop', (e) => {
         e.preventDefault();
         const targetId = dropTargetId;
@@ -1152,50 +1191,70 @@ function selectedObjectTitle(): string {
 function positionPanel(): string {
     if (!activeObj) return `<div class="tool-context">Select an object to edit its position.</div>`;
     return `
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Alignment</div>
+        <div style="display:grid;grid-template-columns:repeat(6, 1fr);gap:2px;margin-bottom:12px;background:#f5f5f5;padding:3px;border-radius:6px;">
+            <button class="rp-button" title="Align left" onclick="window.alignObject('left')" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-align-left"></i></button>
+            <button class="rp-button" title="Align horizontal centers" onclick="window.alignObject('h-center')" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-arrows-split-up-and-left" style="transform:rotate(90deg)"></i></button>
+            <button class="rp-button" title="Align right" onclick="window.alignObject('right')" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-align-right"></i></button>
+            <button class="rp-button" title="Align top" onclick="window.alignObject('top')" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-align-justify" style="transform:rotate(90deg)"></i></button>
+            <button class="rp-button" title="Align vertical centers" onclick="window.alignObject('v-center')" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-arrows-split-up-and-left"></i></button>
+            <button class="rp-button" title="Align bottom" onclick="window.alignObject('bottom')" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-align-justify" style="transform:rotate(270deg)"></i></button>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Position</div>
         <div class="rp-grid2">
             <div class="rp-row"><span class="rp-label">X</span><input class="rp-input" id="input-x" type="number" value="${Math.round(activeObj.x)}" onchange="updateObjFromInputs()"></div>
             <div class="rp-row"><span class="rp-label">Y</span><input class="rp-input" id="input-y" type="number" value="${Math.round(activeObj.y)}" onchange="updateObjFromInputs()"></div>
-            <div class="rp-row"><span class="rp-label">W</span><input class="rp-input" id="input-w" type="number" value="${Math.round(activeObj.w)}" onchange="updateObjFromInputs()"></div>
-            <div class="rp-row"><span class="rp-label">H</span><input class="rp-input" id="input-h" type="number" value="${Math.round(activeObj.h)}" onchange="updateObjFromInputs()"></div>
         </div>
-        <div class="rp-row" style="margin-top:6px"><span class="rp-label">Rotation</span><input class="rp-input" type="number" value="${activeObj.rotation || 0}" onchange="updateObjRotation(this.value)"><span>°</span></div>
-        <div class="rp-row"><span class="rp-label">Align</span><button class="rp-button" onclick="window.alignObject('left')">L</button><button class="rp-button" onclick="window.alignObject('center')">C</button><button class="rp-button" onclick="window.alignObject('right')">R</button></div>
+        <div class="rp-row" style="margin-top:8px"><span class="rp-label">Rotation</span><input class="rp-input" type="number" value="${activeObj.rotation || 0}" onchange="updateObjRotation(this.value)"><span>°</span></div>
     `;
 }
 
 (window as any).alignObject = (mode: string): void => {
     if (!activeObj) return;
-    const parent = getObjectById(activeObj.parentId);
-    if (!parent) return;
     saveState();
-    if (mode === 'left') activeObj.x = parent.x;
-    if (mode === 'center') activeObj.x = parent.x + (parent.w - activeObj.w) / 2;
-    if (mode === 'right') activeObj.x = parent.x + parent.w - activeObj.w;
+    const parent = getObjectById(activeObj.parentId);
+    const bounds = parent ? { x: parent.x, y: parent.y, w: parent.w, h: parent.h } : { x: 0, y: 0, w: canvas.width / camera.zoom, h: canvas.height / camera.zoom };
+
+    if (mode === 'left') activeObj.x = bounds.x;
+    if (mode === 'h-center') activeObj.x = bounds.x + (bounds.w - activeObj.w) / 2;
+    if (mode === 'right') activeObj.x = bounds.x + bounds.w - activeObj.w;
+    if (mode === 'top') activeObj.y = bounds.y;
+    if (mode === 'v-center') activeObj.y = bounds.y + (bounds.h - activeObj.h) / 2;
+    if (mode === 'bottom') activeObj.y = bounds.y + bounds.h - activeObj.h;
+
     updateInputs();
     draw();
 };
 
 function layoutPanel(): string {
     if (!activeObj) return `<div class="tool-context">Layout controls appear when an object is selected.</div>`;
+    const flow = activeObj.flow || 'None';
+    const isLocked = Boolean(activeObj.aspectLocked);
     return `
-        <div class="rp-row"><span class="rp-label">Flow</span><select class="rp-input" onchange="window.setObjectProp('flow', this.value)"><option ${activeObj.flow === 'None' ? 'selected' : ''}>None</option><option ${activeObj.flow === 'Horizontal' ? 'selected' : ''}>Horizontal</option><option ${activeObj.flow === 'Vertical' ? 'selected' : ''}>Vertical</option></select></div>
-        <div class="rp-row"><span class="rp-label">Layout</span><select class="rp-input" onchange="window.setObjectProp('layoutMode', this.value)"><option ${activeObj.layoutMode === 'None' ? 'selected' : ''}>None</option><option ${activeObj.layoutMode === 'Auto Layout' ? 'selected' : ''}>Auto Layout</option></select></div>
-        <div class="rp-check"><input type="checkbox" ${activeObj.clipContent ? 'checked' : ''} onchange="toggleClipContent()"> <span>Clip content</span></div>
-        <div class="rp-grid2">
-            <div class="rp-row"><span class="rp-label">Gap</span><input class="rp-input" type="number" value="${activeObj.gap || 0}" onchange="window.setObjectProp('gap', this.value)"></div>
-            <div class="rp-row"><span class="rp-label">Radius</span><input class="rp-input" type="number" value="${activeObj.radius || 0}" onchange="updateObjRadius(this.value)"></div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Flow</div>
+        <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;margin-bottom:12px;background:#f5f5f5;padding:3px;border-radius:6px;">
+            <button class="rp-button" onclick="window.setObjectProp('flow', 'None')" title="None" style="border:${flow === 'None' ? '1px solid #0d99ff' : 'none'};background:${flow === 'None' ? '#fff' : 'none'};padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-shapes"></i></button>
+            <button class="rp-button" onclick="window.setObjectProp('flow', 'Vertical')" title="Vertical" style="border:${flow === 'Vertical' ? '1px solid #0d99ff' : 'none'};background:${flow === 'Vertical' ? '#fff' : 'none'};padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-arrow-down-long"></i></button>
+            <button class="rp-button" onclick="window.setObjectProp('flow', 'Horizontal')" title="Horizontal" style="border:${flow === 'Horizontal' ? '1px solid #0d99ff' : 'none'};background:${flow === 'Horizontal' ? '#fff' : 'none'};padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-arrow-right-long"></i></button>
+            <button class="rp-button" title="Grid" style="border:none;background:none;padding:6px;cursor:pointer;border-radius:4px;"><i class="fa-solid fa-table-cells"></i></button>
         </div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Dimensions</div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+            <div style="display:flex;align-items:center;background:#f5f5f5;border:1px solid #e4e4e4;border-radius:5px;padding:4px 7px;flex:1;font-size:11px;">
+                <span style="color:#777;margin-right:6px;font-weight:500;">W</span>
+                <input id="input-w" type="number" value="${Math.round(activeObj.w)}" oninput="window.updateDimensionsFromInput('w', this.value)" style="border:none;background:transparent;width:100%;outline:none;font-size:11px;">
+            </div>
+            <div style="display:flex;align-items:center;background:#f5f5f5;border:1px solid #e4e4e4;border-radius:5px;padding:4px 7px;flex:1;font-size:11px;">
+                <span style="color:#777;margin-right:6px;font-weight:500;">H</span>
+                <input id="input-h" type="number" value="${Math.round(activeObj.h)}" oninput="window.updateDimensionsFromInput('h', this.value)" style="border:none;background:transparent;width:100%;outline:none;font-size:11px;">
+            </div>
+            <button class="rp-button" onclick="window.toggleAspectLock()" title="${isLocked ? 'Unlock aspect ratio' : 'Lock aspect ratio'}" style="padding:6px 9px;cursor:pointer;background:${isLocked ? '#e7f2ff' : '#fff'};border:1px solid ${isLocked ? '#0d99ff' : '#e4e4e4'};border-radius:5px;color:${isLocked ? '#0d99ff' : '#555'}">
+                <i class="fa-solid ${isLocked ? 'fa-lock' : 'fa-lock-open'}"></i>
+            </button>
+        </div>
+        <div class="rp-check"><input type="checkbox" ${activeObj.clipContent ? 'checked' : ''} onchange="toggleClipContent()"> <span>Clip content</span></div>
     `;
 }
-
-(window as any).setObjectProp = (prop: string, value: any): void => {
-    if (!activeObj) return;
-    saveState();
-    if (['gap','paddingTop','paddingRight','paddingBottom','paddingLeft'].includes(prop)) (activeObj as any)[prop] = Number(value) || 0;
-    else (activeObj as any)[prop] = value;
-    renderRightPanel();
-    draw();
-};
 
 function appearancePanel(): string {
     if (!activeObj) return `<div class="tool-context">Appearance controls appear when an object is selected.</div>`;
@@ -1297,8 +1356,15 @@ function renderRightPanel(): void {
 
     if (activeObj) {
         if (isContainer(activeObj)) html += makeAccordion('Frame', 'frame-properties', `<div class="tool-context">${escapeHtml(activeObj.type === 'section' ? 'Section' : 'Frame')} container</div><div class="rp-check"><input type="checkbox" ${activeObj.clipContent ? 'checked' : ''} onchange="toggleClipContent()"><span>Clip content</span></div>`);
+        
         html += makeAccordion('Position', 'position', positionPanel());
         html += makeAccordion('Layout', 'layout', layoutPanel());
+        
+        // Секция Scale идет сразу после Layout, если выбран инструмент Scale
+        if (currentTool === 'scale') {
+            html += makeAccordion('Scale', 'scale-panel', scalePanel());
+        }
+
         html += makeAccordion('Appearance', 'appearance', appearancePanel());
         html += makeAccordion('Fill', 'fill', fillPanel());
         html += makeAccordion('Stroke', 'stroke', strokePanel());
@@ -1345,6 +1411,94 @@ let openedToolbarMenu: HTMLElement | null = null;
     }
 };
 
+(window as any).updateScaleFromInput = (dim: 'w' | 'h', valStr: string): void => {
+    if (!activeObj) return;
+    saveState();
+    const val = Math.max(1, parseFloat(valStr) || 1);
+    const ratio = activeObj.w / activeObj.h;
+
+    if (!activeObj.baseW) activeObj.baseW = activeObj.w;
+    if (!activeObj.baseH) activeObj.baseH = activeObj.h;
+
+    const oldW = activeObj.w;
+    const oldH = activeObj.h;
+
+    let newW = oldW;
+    let newH = oldH;
+
+    if (dim === 'w') {
+        newW = val;
+        newH = Math.round(val / ratio);
+        const inputH = document.getElementById('scale-input-h') as HTMLInputElement | null;
+        if (inputH) inputH.value = newH.toString();
+    } else {
+        newH = val;
+        newW = Math.round(val * ratio);
+        const inputW = document.getElementById('scale-input-w') as HTMLInputElement | null;
+        if (inputW) inputW.value = newW.toString();
+    }
+
+    applyScaleWithAnchor(activeObj, newW, newH, oldW, oldH, activeObj.anchor || 'C');
+    updateInputs();
+    draw();
+};
+
+(window as any).updateScaleMultiplier = (multiplierStr: string): void => {
+    if (!activeObj) return;
+    saveState();
+    const mult = parseFloat(multiplierStr) || 1;
+    if (!activeObj.baseW) {
+        activeObj.baseW = activeObj.w;
+        activeObj.baseH = activeObj.h;
+    }
+
+    const oldW = activeObj.w;
+    const oldH = activeObj.h;
+    const newW = Math.round(activeObj.baseW * mult);
+    const newH = Math.round(activeObj.baseH * mult);
+
+    applyScaleWithAnchor(activeObj, newW, newH, oldW, oldH, activeObj.anchor || 'C');
+    updateInputs();
+    renderRightPanel();
+    draw();
+};
+
+function applyScaleWithAnchor(obj: DesignObject, newW: number, newH: number, oldW: number, oldH: number, anchor: string): void {
+    const dw = newW - oldW;
+    const dh = newH - oldH;
+
+    // Сдвигаем позицию X и Y в зависимости от выбранного якоря
+    if (anchor.includes('L')) {
+        // Левый край на месте, объект растет вправо
+    } else if (anchor.includes('R')) {
+        // Правый край на месте, объект смещается влево
+        obj.x -= dw;
+    } else {
+        // Центр по горизонтали
+        obj.x -= dw / 2;
+    }
+
+    if (anchor.includes('T')) {
+        // Верхний край на месте, объект растет вниз
+    } else if (anchor.includes('B')) {
+        // Нижний край на месте, объект смещается вверх
+        obj.y -= dh;
+    } else {
+        // Центр по вертикали
+        obj.y -= dh / 2;
+    }
+
+    obj.w = newW;
+    obj.h = newH;
+}
+
+(window as any).setAnchor = (anchor: string): void => {
+    if (!activeObj) return;
+    saveState();
+    activeObj.anchor = anchor;
+    renderRightPanel();
+};
+
 (window as any).selectMainTool = (groupNum: number, iconHtml: string, toolName: string, layerText: string): void => {
     currentTool = toolName.toLowerCase().trim();
     (window as any).setToolState(currentTool);
@@ -1385,7 +1539,12 @@ window.addEventListener('keyup', (e: KeyboardEvent) => {
 });
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'Alt') isAltPressed = true;
+    if (e.key === 'Alt') {
+        e.preventDefault();
+        isAltPressed = true;
+        if (activeObj) draw();
+        return;
+    }
     const target = document.activeElement as HTMLElement;
     const isInputFocused = target && ['INPUT','TEXTAREA','SELECT'].includes(target.tagName);
     const key = e.key.toLowerCase();
@@ -1437,7 +1596,13 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
     else if (key === 't' || code === 'KeyT') (window as any).selectMainTool(5, '<i class="fa-solid fa-t"></i>', 'Text', 'Text');
 });
 
-// Automatically migrate legacy flat documents: existing objects are nested into the smallest containing Frame/Section.
+window.addEventListener('blur', () => {
+    if (isAltPressed) {
+        isAltPressed = false;
+        if (activeObj) draw();
+    }
+});
+
 function migrateExistingNesting(): void {
     objects = objects.map(normalizeObject);
     objects.forEach(obj => {
@@ -1448,7 +1613,6 @@ function migrateExistingNesting(): void {
     });
 }
 
-// Keep the lower toolbar independent from the right panel. It is never re-rendered by renderRightPanel().
 ensureLayerStyles();
 installToolbarFixes();
 resize();
