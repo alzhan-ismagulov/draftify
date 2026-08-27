@@ -30,9 +30,9 @@ interface DesignObject {
     paddingLeft?: number;
     effects?: any[];
     isTargetParent?: boolean;
-    baseW?: number; // Добавь это
-    baseH?: number; // Добавь это
-    anchor?: string; // И добавь это
+    baseW?: number;
+    baseH?: number;
+    anchor?: string;
 }
 
 let objects: DesignObject[] = [];
@@ -80,7 +80,6 @@ function normalizeObject(obj: any): DesignObject {
         y: Number(obj.y) || 0,
         w: Number(obj.w) || 10,
         h: Number(obj.h) || 10,
-        anchor: obj.anchor || 'C',
         aspectLocked: Boolean(obj.aspectLocked),
         fill: obj.fill || '#D9D9D9',
         opacity: obj.opacity ?? '100%',
@@ -99,7 +98,8 @@ function normalizeObject(obj: any): DesignObject {
         paddingRight: Number(obj.paddingRight ?? 0),
         paddingBottom: Number(obj.paddingBottom ?? 0),
         paddingLeft: Number(obj.paddingLeft ?? 0),
-        effects: obj.effects || []
+        effects: obj.effects || [],
+        anchor: obj.anchor || 'C'
     };
 }
 
@@ -287,6 +287,89 @@ function updateInputs(): void {
     draw();
 };
 
+(window as any).updateScaleFromInput = (dim: 'w' | 'h', valStr: string): void => {
+    if (!activeObj) return;
+    saveState();
+    const val = Math.max(1, parseFloat(valStr) || 1);
+    const ratio = activeObj.w / activeObj.h;
+
+    if (!activeObj.baseW) activeObj.baseW = activeObj.w;
+    if (!activeObj.baseH) activeObj.baseH = activeObj.h;
+
+    const oldW = activeObj.w;
+    const oldH = activeObj.h;
+
+    let newW = oldW;
+    let newH = oldH;
+
+    if (dim === 'w') {
+        newW = val;
+        newH = Math.round(val / ratio);
+        const inputH = document.getElementById('scale-input-h') as HTMLInputElement | null;
+        if (inputH) inputH.value = newH.toString();
+    } else {
+        newH = val;
+        newW = Math.round(val * ratio);
+        const inputW = document.getElementById('scale-input-w') as HTMLInputElement | null;
+        if (inputW) inputW.value = newW.toString();
+    }
+
+    applyScaleWithAnchor(activeObj, newW, newH, oldW, oldH, activeObj.anchor || 'C');
+    updateInputs();
+    draw();
+};
+
+(window as any).updateScaleMultiplier = (multiplierStr: string): void => {
+    if (!activeObj) return;
+    saveState();
+    const mult = parseFloat(multiplierStr) || 1;
+    if (!activeObj.baseW) {
+        activeObj.baseW = activeObj.w;
+        activeObj.baseH = activeObj.h;
+    }
+
+    const oldW = activeObj.w;
+    const oldH = activeObj.h;
+    const newW = Math.round(activeObj.baseW * mult);
+    const newH = Math.round(activeObj.baseH * mult);
+
+    applyScaleWithAnchor(activeObj, newW, newH, oldW, oldH, activeObj.anchor || 'C');
+    updateInputs();
+    renderRightPanel();
+    draw();
+};
+
+(window as any).setAnchor = (anchor: string): void => {
+    if (!activeObj) return;
+    saveState();
+    activeObj.anchor = anchor;
+    renderRightPanel();
+};
+
+function applyScaleWithAnchor(obj: DesignObject, newW: number, newH: number, oldW: number, oldH: number, anchor: string): void {
+    const dw = newW - oldW;
+    const dh = newH - oldH;
+
+    if (anchor.includes('L')) {
+        // Left fixed
+    } else if (anchor.includes('R')) {
+        obj.x -= dw;
+    } else {
+        obj.x -= dw / 2;
+    }
+
+    if (anchor.includes('T')) {
+        // Top fixed
+    } else if (anchor.includes('B')) {
+        obj.y -= dh;
+    } else {
+        obj.y -= dh / 2;
+    }
+
+    obj.w = newW;
+    obj.h = newH;
+}
+
 (window as any).updateObjFill = (color: string): void => {
     if (!activeObj) return;
     saveState();
@@ -384,23 +467,6 @@ const framePresetsData: Record<string, { name: string, w: number, h: number }[]>
     (window as any).selectMainTool(1, '<i class="fa-solid fa-paper-plane"></i>', 'Move', 'Page');
 };
 
-function getHandles() {
-    if (!activeObj) return null;
-    const p1 = worldToScreen(activeObj.x, activeObj.y);
-    const p2 = worldToScreen(activeObj.x + activeObj.w, activeObj.y + activeObj.h);
-    const sz = 16;
-    return {
-        TL: { x: p1.x, y: p1.y, w: sz, h: sz, cursor: 'nwse-resize' },
-        TC: { x: (p1.x + p2.x) / 2, y: p1.y, w: sz, h: sz, cursor: 'ns-resize' },
-        TR: { x: p2.x, y: p1.y, w: sz, h: sz, cursor: 'nesw-resize' },
-        ML: { x: p1.x, y: (p1.y + p2.y) / 2, w: sz, h: sz, cursor: 'ew-resize' },
-        MR: { x: p2.x, y: (p1.y + p2.y) / 2, w: sz, h: sz, cursor: 'ew-resize' },
-        BL: { x: p1.x, y: p2.y, w: sz, h: sz, cursor: 'nesw-resize' },
-        BC: { x: (p1.x + p2.x) / 2, y: p2.y, w: sz, h: sz, cursor: 'ns-resize' },
-        BR: { x: p2.x, y: p2.y, w: sz, h: sz, cursor: 'nwse-resize' }
-    };
-}
-
 function getObjectBounds(obj: DesignObject) {
     const p1 = worldToScreen(obj.x, obj.y);
     const p2 = worldToScreen(obj.x + obj.w, obj.y + obj.h);
@@ -437,46 +503,6 @@ function getHitObject(worldPos: { x: number; y: number }): DesignObject | null {
         return objects.indexOf(b) - objects.indexOf(a);
     });
     return candidates[0] || null;
-}
-
-function scalePanel(): string {
-    if (!activeObj) return `<div class="tool-context">Select an object to scale.</div>`;
-    const currentScale = (activeObj.w / (activeObj.baseW || activeObj.w)).toFixed(2);
-    const anchor = activeObj.anchor || 'C';
-
-    const getBtnStyle = (pos: string) => {
-        const isSelected = anchor === pos;
-        return isSelected 
-            ? 'background:#0d99ff;color:#fff;border-color:#0d99ff;padding:4px;border-radius:4px;cursor:pointer;' 
-            : 'background:#fff;color:#333;border:1px solid #ddd;padding:4px;border-radius:4px;cursor:pointer;';
-    };
-
-    return `
-        <div class="rp-grid2" style="margin-bottom:8px;">
-            <div class="rp-row"><span class="rp-label">Width</span><input class="rp-input" id="scale-input-w" type="number" value="${Math.round(activeObj.w)}" oninput="window.updateScaleFromInput('w', this.value)"></div>
-            <div class="rp-row"><span class="rp-label">Height</span><input class="rp-input" id="scale-input-h" type="number" value="${Math.round(activeObj.h)}" oninput="window.updateScaleFromInput('h', this.value)"></div>
-        </div>
-        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Scale</div>
-        <div class="rp-row" style="margin-bottom:12px;">
-            <select class="rp-input" onchange="window.updateScaleMultiplier(this.value)">
-                <option value="0.5" ${currentScale === '0.5' ? 'selected' : ''}>0.5x</option>
-                <option value="1" ${currentScale === '1.00' || currentScale === '1' ? 'selected' : ''}>1x</option>
-                <option value="2" ${currentScale === '2.00' || currentScale === '2' ? 'selected' : ''}>2x</option>
-            </select>
-        </div>
-        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Anchor point</div>
-        <div style="display:grid;grid-template-columns:repeat(3, 28px);gap:4px;justify-content:center;background:#f5f5f5;padding:8px;border-radius:6px;">
-            <button style="${getBtnStyle('TL')}" onclick="window.setAnchor('TL')">·</button>
-            <button style="${getBtnStyle('TC')}" onclick="window.setAnchor('TC')">·</button>
-            <button style="${getBtnStyle('TR')}" onclick="window.setAnchor('TR')">·</button>
-            <button style="${getBtnStyle('ML')}" onclick="window.setAnchor('ML')">·</button>
-            <button style="${getBtnStyle('C')}" onclick="window.setAnchor('C')">■</button>
-            <button style="${getBtnStyle('MR')}" onclick="window.setAnchor('MR')">·</button>
-            <button style="${getBtnStyle('BL')}" onclick="window.setAnchor('BL')">·</button>
-            <button style="${getBtnStyle('BC')}" onclick="window.setAnchor('BC')">·</button>
-            <button style="${getBtnStyle('BR')}" onclick="window.setAnchor('BR')">·</button>
-        </div>
-    `;
 }
 
 function beginNewObject(tool: string, worldPos: { x: number; y: number }): void {
@@ -555,6 +581,10 @@ canvas.addEventListener('mousedown', (e: MouseEvent) => {
 });
 
 window.addEventListener('mousemove', (e: MouseEvent) => {
+    if (isAltPressed && activeObj) {
+        draw();
+    }
+
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -619,7 +649,6 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
             newH = tentativeH; 
         }
 
-        // Если заблокирован Aspect Ratio и тянут за угол — сохраняем пропорции
         if (activeObj.aspectLocked && ['TL', 'TR', 'BL', 'BR'].includes(activeResizeHandle)) {
             const ratio = objStart.w / objStart.h;
             if (Math.abs(dx) > Math.abs(dy)) {
@@ -668,10 +697,6 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
             if (zone && zone !== 'MOVE') canvas.style.cursor = 'nwse-resize';
             else canvas.style.cursor = 'move';
         } else canvas.style.cursor = 'default';
-
-        if (isAltPressed && activeObj) {
-            draw();
-        }
     }
 });
 
@@ -687,8 +712,7 @@ window.addEventListener('mouseup', () => {
             assignParent(activeObj);
             updateInputs();
         }
-        
-        // Автоматически переключаем инструмент на Move после создания объекта
+
         currentTool = 'move';
         (window as any).setToolState('move');
         document.querySelectorAll('.floating-toolbar .tool-btn').forEach(b => b.classList.remove('active-tool'));
@@ -906,74 +930,70 @@ function draw(): void {
         ctx.moveTo(maxX, centerY);
         ctx.lineTo(canvas.width, centerY);
         ctx.stroke();
+        ctx.restore();
+    }
 
-        if (isAltPressed) {
-            ctx.setLineDash([]);
-            ctx.strokeStyle = '#FF7500';
-            ctx.fillStyle = '#FF7500';
-            ctx.lineWidth = 1;
+    if (isAltPressed && activeObj) {
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#F24822';
+        ctx.fillStyle = '#F24822';
+        ctx.lineWidth = 1;
 
-            const activeBounds = {
-                left: activeObj.x,
-                right: activeObj.x + activeObj.w,
-                top: activeObj.y,
-                bottom: activeObj.y + activeObj.h,
-                cx: activeObj.x + activeObj.w / 2,
-                cy: activeObj.y + activeObj.h / 2
-            };
+        const activeBounds = {
+            left: activeObj.x,
+            right: activeObj.x + activeObj.w,
+            top: activeObj.y,
+            bottom: activeObj.y + activeObj.h,
+            cx: activeObj.x + activeObj.w / 2,
+            cy: activeObj.y + activeObj.h / 2
+        };
 
-            objects.forEach(other => {
-                if (other.id === activeObj?.id || other.visible === false) return;
-                const otherBounds = {
-                    left: other.x,
-                    right: other.x + other.w,
-                    top: other.y,
-                    bottom: other.y + other.h
-                };
+        const parent = getObjectById(activeObj.parentId);
+        const containerBounds = parent 
+            ? { left: parent.x, right: parent.x + parent.w, top: parent.y, bottom: parent.y + parent.h }
+            : { left: -camera.x / camera.zoom, right: (canvas.width - camera.x) / camera.zoom, top: -camera.y / camera.zoom, bottom: (canvas.height - camera.y) / camera.zoom };
 
-                if (!(activeBounds.bottom <= otherBounds.top || activeBounds.top >= otherBounds.bottom)) {
-                    if (otherBounds.left >= activeBounds.right) {
-                        const dist = Math.round(otherBounds.left - activeBounds.right);
-                        const s1 = worldToScreen(activeBounds.right, activeBounds.cy);
-                        const s2 = worldToScreen(otherBounds.left, activeBounds.cy);
-                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-                        ctx.fillRect((s1.x + s2.x) / 2 - 14, s1.y - 8, 28, 16);
-                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#FF7500';
-                    }
-                    if (otherBounds.right <= activeBounds.left) {
-                        const dist = Math.round(activeBounds.left - otherBounds.right);
-                        const s1 = worldToScreen(otherBounds.right, activeBounds.cy);
-                        const s2 = worldToScreen(activeBounds.left, activeBounds.cy);
-                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-                        ctx.fillRect((s1.x + s2.x) / 2 - 14, s1.y - 8, 28, 16);
-                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#FF7500';
-                    }
-                }
-
-                if (!(activeBounds.right <= otherBounds.left || activeBounds.left >= otherBounds.right)) {
-                    if (otherBounds.top >= activeBounds.bottom) {
-                        const dist = Math.round(otherBounds.top - activeBounds.bottom);
-                        const s1 = worldToScreen(activeBounds.cx, activeBounds.bottom);
-                        const s2 = worldToScreen(activeBounds.cx, otherBounds.top);
-                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-                        ctx.fillRect(s1.x - 14, (s1.y + s2.y) / 2 - 8, 28, 16);
-                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#FF7500';
-                    }
-                    if (otherBounds.bottom <= activeBounds.top) {
-                        const dist = Math.round(activeBounds.top - otherBounds.bottom);
-                        const s1 = worldToScreen(activeBounds.cx, otherBounds.bottom);
-                        const s2 = worldToScreen(activeBounds.cx, activeBounds.top);
-                        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
-                        ctx.fillRect(s1.x - 14, (s1.y + s2.y) / 2 - 8, 28, 16);
-                        ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                        ctx.fillText(String(dist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#FF7500';
-                    }
-                }
-            });
+        const topDist = Math.round(activeBounds.top - containerBounds.top);
+        if (topDist > 0) {
+            const s1 = worldToScreen(activeBounds.cx, containerBounds.top);
+            const s2 = worldToScreen(activeBounds.cx, containerBounds.top + topDist);
+            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+            ctx.fillRect(s1.x - 18, (s1.y + s2.y) / 2 - 9, 36, 18);
+            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(topDist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#F24822';
         }
+
+        const bottomDist = Math.round(containerBounds.bottom - activeBounds.bottom);
+        if (bottomDist > 0) {
+            const s1 = worldToScreen(activeBounds.cx, activeBounds.bottom);
+            const s2 = worldToScreen(activeBounds.cx, containerBounds.bottom);
+            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+            ctx.fillRect(s1.x - 18, (s1.y + s2.y) / 2 - 9, 36, 18);
+            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(bottomDist), s1.x, (s1.y + s2.y) / 2); ctx.fillStyle = '#F24822';
+        }
+
+        const leftDist = Math.round(activeBounds.left - containerBounds.left);
+        if (leftDist > 0) {
+            const s1 = worldToScreen(containerBounds.left, activeBounds.cy);
+            const s2 = worldToScreen(activeBounds.left, activeBounds.cy);
+            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+            ctx.fillRect((s1.x + s2.x) / 2 - 18, s1.y - 9, 36, 18);
+            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(leftDist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#F24822';
+        }
+
+        const rightDist = Math.round(containerBounds.right - activeBounds.right);
+        if (rightDist > 0) {
+            const s1 = worldToScreen(activeBounds.right, activeBounds.cy);
+            const s2 = worldToScreen(containerBounds.right, activeBounds.cy);
+            ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+            ctx.fillRect((s1.x + s2.x) / 2 - 18, s1.y - 9, 36, 18);
+            ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(rightDist), (s1.x + s2.x) / 2, s1.y); ctx.fillStyle = '#F24822';
+        }
+
         ctx.restore();
     }
 }
@@ -1256,6 +1276,46 @@ function layoutPanel(): string {
     `;
 }
 
+function scalePanel(): string {
+    if (!activeObj) return `<div class="tool-context">Select an object to scale.</div>`;
+    const currentScale = (activeObj.w / (activeObj.baseW || activeObj.w)).toFixed(2);
+    const anchor = activeObj.anchor || 'C';
+
+    const getBtnStyle = (pos: string) => {
+        const isSelected = anchor === pos;
+        return isSelected 
+            ? 'background:#0d99ff;color:#fff;border-color:#0d99ff;padding:4px;border-radius:4px;cursor:pointer;' 
+            : 'background:#fff;color:#333;border:1px solid #ddd;padding:4px;border-radius:4px;cursor:pointer;';
+    };
+
+    return `
+        <div class="rp-grid2" style="margin-bottom:8px;">
+            <div class="rp-row"><span class="rp-label">Width</span><input class="rp-input" id="scale-input-w" type="number" value="${Math.round(activeObj.w)}" oninput="window.updateScaleFromInput('w', this.value)"></div>
+            <div class="rp-row"><span class="rp-label">Height</span><input class="rp-input" id="scale-input-h" type="number" value="${Math.round(activeObj.h)}" oninput="window.updateScaleFromInput('h', this.value)"></div>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Scale</div>
+        <div class="rp-row" style="margin-bottom:12px;">
+            <select class="rp-input" onchange="window.updateScaleMultiplier(this.value)">
+                <option value="0.5" ${currentScale === '0.5' ? 'selected' : ''}>0.5x</option>
+                <option value="1" ${currentScale === '1.00' || currentScale === '1' ? 'selected' : ''}>1x</option>
+                <option value="2" ${currentScale === '2.00' || currentScale === '2' ? 'selected' : ''}>2x</option>
+            </select>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:#777;margin-bottom:6px">Anchor point</div>
+        <div style="display:grid;grid-template-columns:repeat(3, 28px);gap:4px;justify-content:center;background:#f5f5f5;padding:8px;border-radius:6px;">
+            <button style="${getBtnStyle('TL')}" onclick="window.setAnchor('TL')">·</button>
+            <button style="${getBtnStyle('TC')}" onclick="window.setAnchor('TC')">·</button>
+            <button style="${getBtnStyle('TR')}" onclick="window.setAnchor('TR')">·</button>
+            <button style="${getBtnStyle('ML')}" onclick="window.setAnchor('ML')">·</button>
+            <button style="${getBtnStyle('C')}" onclick="window.setAnchor('C')">■</button>
+            <button style="${getBtnStyle('MR')}" onclick="window.setAnchor('MR')">·</button>
+            <button style="${getBtnStyle('BL')}" onclick="window.setAnchor('BL')">·</button>
+            <button style="${getBtnStyle('BC')}" onclick="window.setAnchor('BC')">·</button>
+            <button style="${getBtnStyle('BR')}" onclick="window.setAnchor('BR')">·</button>
+        </div>
+    `;
+}
+
 function appearancePanel(): string {
     if (!activeObj) return `<div class="tool-context">Appearance controls appear when an object is selected.</div>`;
     return `
@@ -1360,7 +1420,6 @@ function renderRightPanel(): void {
         html += makeAccordion('Position', 'position', positionPanel());
         html += makeAccordion('Layout', 'layout', layoutPanel());
         
-        // Секция Scale идет сразу после Layout, если выбран инструмент Scale
         if (currentTool === 'scale') {
             html += makeAccordion('Scale', 'scale-panel', scalePanel());
         }
@@ -1411,94 +1470,6 @@ let openedToolbarMenu: HTMLElement | null = null;
     }
 };
 
-(window as any).updateScaleFromInput = (dim: 'w' | 'h', valStr: string): void => {
-    if (!activeObj) return;
-    saveState();
-    const val = Math.max(1, parseFloat(valStr) || 1);
-    const ratio = activeObj.w / activeObj.h;
-
-    if (!activeObj.baseW) activeObj.baseW = activeObj.w;
-    if (!activeObj.baseH) activeObj.baseH = activeObj.h;
-
-    const oldW = activeObj.w;
-    const oldH = activeObj.h;
-
-    let newW = oldW;
-    let newH = oldH;
-
-    if (dim === 'w') {
-        newW = val;
-        newH = Math.round(val / ratio);
-        const inputH = document.getElementById('scale-input-h') as HTMLInputElement | null;
-        if (inputH) inputH.value = newH.toString();
-    } else {
-        newH = val;
-        newW = Math.round(val * ratio);
-        const inputW = document.getElementById('scale-input-w') as HTMLInputElement | null;
-        if (inputW) inputW.value = newW.toString();
-    }
-
-    applyScaleWithAnchor(activeObj, newW, newH, oldW, oldH, activeObj.anchor || 'C');
-    updateInputs();
-    draw();
-};
-
-(window as any).updateScaleMultiplier = (multiplierStr: string): void => {
-    if (!activeObj) return;
-    saveState();
-    const mult = parseFloat(multiplierStr) || 1;
-    if (!activeObj.baseW) {
-        activeObj.baseW = activeObj.w;
-        activeObj.baseH = activeObj.h;
-    }
-
-    const oldW = activeObj.w;
-    const oldH = activeObj.h;
-    const newW = Math.round(activeObj.baseW * mult);
-    const newH = Math.round(activeObj.baseH * mult);
-
-    applyScaleWithAnchor(activeObj, newW, newH, oldW, oldH, activeObj.anchor || 'C');
-    updateInputs();
-    renderRightPanel();
-    draw();
-};
-
-function applyScaleWithAnchor(obj: DesignObject, newW: number, newH: number, oldW: number, oldH: number, anchor: string): void {
-    const dw = newW - oldW;
-    const dh = newH - oldH;
-
-    // Сдвигаем позицию X и Y в зависимости от выбранного якоря
-    if (anchor.includes('L')) {
-        // Левый край на месте, объект растет вправо
-    } else if (anchor.includes('R')) {
-        // Правый край на месте, объект смещается влево
-        obj.x -= dw;
-    } else {
-        // Центр по горизонтали
-        obj.x -= dw / 2;
-    }
-
-    if (anchor.includes('T')) {
-        // Верхний край на месте, объект растет вниз
-    } else if (anchor.includes('B')) {
-        // Нижний край на месте, объект смещается вверх
-        obj.y -= dh;
-    } else {
-        // Центр по вертикали
-        obj.y -= dh / 2;
-    }
-
-    obj.w = newW;
-    obj.h = newH;
-}
-
-(window as any).setAnchor = (anchor: string): void => {
-    if (!activeObj) return;
-    saveState();
-    activeObj.anchor = anchor;
-    renderRightPanel();
-};
-
 (window as any).selectMainTool = (groupNum: number, iconHtml: string, toolName: string, layerText: string): void => {
     currentTool = toolName.toLowerCase().trim();
     (window as any).setToolState(currentTool);
@@ -1541,8 +1512,10 @@ window.addEventListener('keyup', (e: KeyboardEvent) => {
 window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Alt') {
         e.preventDefault();
-        isAltPressed = true;
-        if (activeObj) draw();
+        if (!isAltPressed) {
+            isAltPressed = true;
+            if (activeObj) draw();
+        }
         return;
     }
     const target = document.activeElement as HTMLElement;
