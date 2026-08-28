@@ -320,18 +320,23 @@
     </style>
 </head>
 <body>
+    <!-- Скрытые инпуты для гарантированного вызова системного диалога загрузки изображений и видео -->
+    <input type="file" id="global-image-input" accept="image/*" style="display:none">
+    <input type="file" id="global-video-input" accept="video/*" style="display:none">
+
     <div class="app-container">
         <div class="top-bar">
-            <div class="tab">
-                <span style="color: #0d99ff;">⚡</span>
-                <span>Untitled</span>
-            </div>
         </div>
 
         <div class="left-panel">
             <div class="panel-section">
                 <div class="panel-title">Pages</div>
-                <div>📄 Page 1</div>
+                <!-- Интерактивный блок страницы с поддержкой двойного клика для редактирования имени -->
+                <div id="page-item-sidebar" ondblclick="enablePageRename(event)" style="display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;cursor:pointer;background:#e7f2ff;color:#0d78d4;">
+                    <i class="fa-solid fa-file-lines" style="font-size:11px;"></i>
+                    <span id="page-name-text" style="font-size:12px;">Page 1</span>
+                    <input type="text" id="page-name-input" value="Page 1" onblur="savePageRename(this.value)" onkeydown="if(event.key==='Enter')this.blur()" style="display:none;font-size:12px;border:1px solid #0d99ff;border-radius:3px;padding:1px 4px;width:100%;outline:none;">
+                </div>
             </div>
             <div class="panel-section" style="flex-grow: 1;">
                 <div class="panel-title">Layers</div>
@@ -340,6 +345,12 @@
         </div>
 
         <div class="canvas-container">
+            <!-- Вкладка (корешок) страницы в главном окне над холстом -->
+            <div id="canvas-page-tab" style="position:absolute;top:10px;left:20px;z-index:10;display:inline-flex;align-items:center;background:#fff;border:1px solid #e4e4e4;border-bottom:none;border-radius:6px 6px 0 0;padding:6px 12px;gap:6px;box-shadow:0 -2px 5px rgba(0,0,0,0.02);">
+                <i class="fa-solid fa-bolt" style="color:#f24822;font-size:11px;"></i>
+                <span id="canvas-tab-name" style="font-weight:600;font-size:11px;color:#333;">Page 1</span>
+            </div>
+
             <canvas id="canvas"></canvas>
             
             <!-- Нижний бар -->
@@ -398,9 +409,9 @@
                         <div class="menu-item" onclick="selectSubTool(3, '<i class=\'fa-solid fa-star\'></i>', 'Star', 'Star', '')">
                             <span class="check"></span><span class="icon"><i class="fa-solid fa-star"></i></span><span class="label">Star</span><span class="shortcut"></span>
                         </div>
-                       <div class="menu-item" onclick="chooseMediaFile('image')">
-    <span class="check"></span><span class="icon"><i class="fa-solid fa-image"></i></span><span class="label">Image/Video</span><span class="shortcut">Ctrl+Shift+K</span>
-</div>
+                        <div class="menu-item" onclick="chooseMediaFile('image')">
+                            <span class="check"></span><span class="icon"><i class="fa-solid fa-image"></i></span><span class="label">Image/Video</span><span class="shortcut">Ctrl+Shift+K</span>
+                        </div>
                     </div>
                 </div>
 
@@ -833,6 +844,34 @@
             document.getElementById('styles-menu').classList.remove('open');
             document.getElementById('scale-menu').classList.remove('open');
             document.getElementById('color-source-dropdown').classList.remove('open');
+        }
+
+        // Функции для двойного клика и синхронизации имени страницы
+        function enablePageRename(e) {
+            e.stopPropagation();
+            const textSpan = document.getElementById('page-name-text');
+            const inputEl = document.getElementById('page-name-input');
+            if (textSpan && inputEl) {
+                textSpan.style.display = 'none';
+                inputEl.style.display = 'block';
+                inputEl.focus();
+                inputEl.select();
+            }
+        }
+
+        function savePageRename(newVal) {
+            const trimmed = newVal.trim() || 'Page 1';
+            const textSpan = document.getElementById('page-name-text');
+            const inputEl = document.getElementById('page-name-input');
+            const tabNameEl = document.getElementById('canvas-tab-name');
+            
+            if (textSpan) textSpan.innerText = trimmed;
+            if (tabNameEl) tabNameEl.innerText = trimmed;
+            if (inputEl) {
+                inputEl.value = trimmed;
+                inputEl.style.display = 'none';
+            }
+            if (textSpan) textSpan.style.display = 'inline';
         }
 
         window.addEventListener('click', (e) => {

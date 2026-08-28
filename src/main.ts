@@ -1,6 +1,19 @@
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 let isAltPressed = false;
+
+interface LayoutGuideConfig {
+    type: 'columns' | 'rows' | 'grid';
+    count: number;
+    rowCount: number;
+    color: string;
+    alignment: 'left' | 'right' | 'center' | 'stretch';
+    size: number;
+    margin: number;
+    gutter: number;
+    visible: boolean;
+}
+
 let hoveredObj: DesignObject | null = null;
 
 interface DesignObject {
@@ -44,6 +57,7 @@ interface DesignObject {
     fillImage?: string;
     fillVideo?: string;
     mediaFit?: string;
+    layoutGuide?: LayoutGuideConfig;
 }
 
 let objects: DesignObject[] = [];
@@ -121,7 +135,44 @@ function normalizeObject(obj: any): DesignObject {
         innerRadius: obj.innerRadius === undefined ? 0.5 : Number(obj.innerRadius),
         fillImage: obj.fillImage || undefined,
         fillVideo: obj.fillVideo || undefined,
-        mediaFit: obj.mediaFit || 'cover'
+        mediaFit: obj.mediaFit || 'cover',
+        layoutGuide: normalizeLayoutGuide(obj.layoutGuide)
+    };
+}
+
+function normalizeLayoutGuide(raw: any): LayoutGuideConfig | undefined {
+    if (!raw) return undefined;
+
+    // Backward compatibility with the old boolean layoutGuide flag.
+    if (raw === true) {
+        return {
+            type: 'columns',
+            count: 10,
+            rowCount: 10,
+            color: '#F24822',
+            alignment: 'stretch',
+            size: 0,
+            margin: 0,
+            gutter: 20,
+            visible: true
+        };
+    }
+
+    const type = raw.type === 'rows' || raw.type === 'grid' ? raw.type : 'columns';
+    const alignment = raw.alignment === 'left' || raw.alignment === 'right' || raw.alignment === 'center'
+        ? raw.alignment
+        : 'stretch';
+
+    return {
+        type,
+        count: Math.max(1, Math.min(100, Math.round(Number(raw.count) || 10))),
+        rowCount: Math.max(1, Math.min(100, Math.round(Number(raw.rowCount) || 10))),
+        color: typeof raw.color === 'string' && raw.color ? raw.color : '#F24822',
+        alignment,
+        size: Math.max(0, Number(raw.size) || 0),
+        margin: Math.max(0, Number(raw.margin) || 0),
+        gutter: Math.max(0, Number(raw.gutter) || 0),
+        visible: raw.visible !== false
     };
 }
 
@@ -1238,7 +1289,6 @@ function starPath(context: CanvasRenderingContext2D, w: number, h: number, point
 
 function applyFillStyle(obj: DesignObject, w: number, h: number): boolean {
     if (obj.fillType === 'image' || obj.fillType === 'video') {
-        obj.parentId = null;
         const media = getMediaElement(obj);
         if (media) {
             ctx.save();
@@ -1345,6 +1395,106 @@ function drawObject(obj: DesignObject): void {
     ctx.restore();
 }
 
+function drawLayoutGuide(obj: DesignObject): void {
+    const guide = obj.layoutGuide;
+    if (!guide || guide.visible === false) return;
+    if (Math.abs(obj.w) < 1 || Math.abs(obj.h) < 1) return;
+
+    const type = guide.type || 'columns';
+    const count = Math.max(1, Math.min(100, Math.round(guide.count || 10)));
+    const rowCount = Math.max(1, Math.min(100, Math.round(guide.rowCount || 10)));
+    const margin = Math.max(0, guide.margin || 0);
+    const gutter = Math.max(0, guide.gutter || 0);
+    const innerW = Math.max(0, Math.abs(obj.w) - margin * 2);
+    const innerH = Math.max(0, Math.abs(obj.h) - margin * 2);
+    const lineWidth = Math.max(2, 2 / camera.zoom);
+
+    ctx.save();
+    ctx.translate(obj.x + obj.w / 2, obj.y + obj.h / 2);
+    ctx.rotate((obj.rotation || 0) * Math.PI / 180);
+    ctx.translate(-Math.abs(obj.w) / 2, -Math.abs(obj.h) / 2);
+
+    // Never let the guide extend outside the selected object.
+    ctx.beginPath();
+    ctx.rect(0, 0, Math.abs(obj.w), Math.abs(obj.h));
+    ctx.clip();
+
+    ctx.strokeStyle = guide.color || '#FF0000';
+    ctx.lineWidth = 20 / camera.zoom;
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.2;
+
+    const drawVertical = (x: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, Math.abs(obj.h));
+        ctx.stroke();
+    };
+
+    const drawHorizontal = (y: number) => {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(Math.abs(obj.w), y);
+        ctx.stroke();
+    };
+
+    const drawColumns = (columnCount: number, fixedSize: number, alignment: string) => {
+        if (columnCount <= 0) return;
+        let colWidth = fixedSize;
+        let startX = margin;
+
+        if (alignment === 'stretch' || colWidth <= 0) {
+            colWidth = Math.max(0, (innerW - gutter * (columnCount - 1)) / columnCount);
+            startX = margin;
+        } else {
+            const total = colWidth * columnCount + gutter * (columnCount - 1);
+            if (alignment === 'right') startX = margin + Math.max(0, innerW - total);
+            else if (alignment === 'center') startX = margin + Math.max(0, (innerW - total) / 2);
+            else startX = margin;
+        }
+
+        for (let i = 0; i < columnCount; i++) {
+            const x = startX + i * (colWidth + gutter);
+            drawVertical(x);
+            drawVertical(x + colWidth);
+        }
+    };
+
+    const drawRows = (rowCountValue: number, fixedSize: number, alignment: string) => {
+        if (rowCountValue <= 0) return;
+        let rowHeight = fixedSize;
+        let startY = margin;
+
+        if (alignment === 'stretch' || rowHeight <= 0) {
+            rowHeight = Math.max(0, (innerH - gutter * (rowCountValue - 1)) / rowCountValue);
+            startY = margin;
+        } else {
+            const total = rowHeight * rowCountValue + gutter * (rowCountValue - 1);
+            if (alignment === 'right') startY = margin + Math.max(0, innerH - total);
+            else if (alignment === 'center') startY = margin + Math.max(0, (innerH - total) / 2);
+            else startY = margin;
+        }
+
+        for (let i = 0; i < rowCountValue; i++) {
+            const y = startY + i * (rowHeight + gutter);
+            drawHorizontal(y);
+            drawHorizontal(y + rowHeight);
+        }
+    };
+
+    if (type === 'rows') {
+        drawRows(rowCount, guide.size, guide.alignment);
+    } else if (type === 'grid') {
+        // Grid uses stretch sizing, like a typical design grid.
+        drawColumns(count, 0, 'stretch');
+        drawRows(rowCount, 0, 'stretch');
+    } else {
+        drawColumns(count, guide.size, guide.alignment);
+    }
+
+    ctx.restore();
+}
+
 function draw(): void {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
@@ -1356,6 +1506,10 @@ function draw(): void {
         drawObject(obj);
         if (!obj.clipContent) getChildren(obj.id).forEach(child => drawObjectTree(child));
     });
+
+    // Layout Guide belongs to the selected object itself, not to a child layer.
+    if (activeObj?.layoutGuide) drawLayoutGuide(activeObj);
+
     ctx.restore();
 
     if (activeObj) {
@@ -1598,6 +1752,10 @@ function ensureLayerStyles(): void {
         .right-accordion-header i { font-size:10px;color:#888;transition:transform .15s; }
         .right-accordion.open .right-accordion-header i { transform:rotate(90deg); }
         .right-accordion-body { padding:0 0 11px; }
+        .layout-guide-plus { width:22px;height:22px;border:0;background:transparent;border-radius:4px;color:#666;cursor:pointer;display:inline-flex;align-items:center;justify-content:center; }
+        .layout-guide-plus:hover:not(:disabled) { background:#f2f2f2;color:#222; }
+        .layout-guide-plus:disabled { opacity:.35;cursor:default; }
+        .rp-input:disabled { color:#aaa;background:#f7f7f7;cursor:not-allowed; }
         .rp-row { display:flex;align-items:center;gap:6px;margin-bottom:7px; }
         .rp-label { color:#777;min-width:72px; }
         .rp-input { min-width:0;flex:1;background:#f5f5f5;border:1px solid #e4e4e4;border-radius:5px;padding:6px 7px;font-size:11px;outline:none; }
@@ -1965,14 +2123,146 @@ function effectsPanel(): string {
 };
 
 function layoutGuidePanel(): string {
-    return `<div class="rp-row"><button class="rp-button" onclick="window.addLayoutGuide()">+ Add layout guide</button></div><div class="tool-context">Grid, columns and rows can be added to a Frame.</div>`;
+    if (!activeObj) return `<div class="tool-context">Select an object to add a layout guide.</div>`;
+
+    const guide = activeObj.layoutGuide;
+    if (!guide) {
+        return `<div class="tool-context">Add columns, rows or a grid to the selected object.</div>
+            <div class="rp-row"><button class="rp-button" style="width:100%" onclick="window.addLayoutGuide()">+ Add layout guide</button></div>`;
+    }
+
+    const type = guide.type || 'columns';
+    const count = guide.count || 10;
+    const rowCount = guide.rowCount || 10;
+    const alignment = guide.alignment || 'stretch';
+    const sizeLabel = type === 'rows' ? 'Height' : 'Width';
+    const sizeValue = Math.round(guide.size || 0);
+    const isStretch = alignment === 'stretch';
+
+    return `
+        <div class="layout-guide-controls">
+            <div class="rp-row" style="margin-bottom:8px;">
+                <select class="rp-input" style="flex:1;" onchange="window.updateLayoutGuide('type', this.value)">
+                    <option value="columns" ${type === 'columns' ? 'selected' : ''}>Columns</option>
+                    <option value="rows" ${type === 'rows' ? 'selected' : ''}>Rows</option>
+                    <option value="grid" ${type === 'grid' ? 'selected' : ''}>Grid</option>
+                </select>
+                <input class="rp-input" style="width:72px;flex:none;" type="number" min="1" max="100" value="${type === 'rows' ? rowCount : count}" onchange="window.updateLayoutGuide('${type === 'rows' ? 'rowCount' : 'count'}', this.value)">
+                <button class="rp-button" style="width:32px;padding:6px 0;" title="${guide.visible !== false ? 'Hide guide' : 'Show guide'}" onclick="window.toggleLayoutGuideVisibility()"><i class="fa-regular ${guide.visible !== false ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
+                <button class="rp-button" style="width:32px;padding:6px 0;color:#777;" title="Remove layout guide" onclick="window.removeLayoutGuide()"><i class="fa-solid fa-minus"></i></button>
+            </div>
+
+            ${type === 'grid' ? `
+                <div class="rp-grid2">
+                    <div class="rp-row"><span class="rp-label">Columns</span><input class="rp-input" type="number" min="1" max="100" value="${count}" onchange="window.updateLayoutGuide('count', this.value)"></div>
+                    <div class="rp-row"><span class="rp-label">Rows</span><input class="rp-input" type="number" min="1" max="100" value="${rowCount}" onchange="window.updateLayoutGuide('rowCount', this.value)"></div>
+                </div>
+            ` : `
+                <div class="rp-row">
+                    <span class="rp-label">Alignment</span>
+                    <select class="rp-input" onchange="window.updateLayoutGuide('alignment', this.value)">
+                        <option value="left" ${alignment === 'left' ? 'selected' : ''}>Left</option>
+                        <option value="right" ${alignment === 'right' ? 'selected' : ''}>Right</option>
+                        <option value="center" ${alignment === 'center' ? 'selected' : ''}>Center</option>
+                        <option value="stretch" ${alignment === 'stretch' ? 'selected' : ''}>Stretch</option>
+                    </select>
+                </div>
+                <div class="rp-row">
+                    <span class="rp-label">${sizeLabel}</span>
+                    <input class="rp-input" type="number" min="0" value="${sizeValue}" ${isStretch ? 'disabled' : ''} onchange="window.updateLayoutGuide('size', this.value)">
+                    ${isStretch ? '<span style="font-size:10px;color:#aaa;">Auto</span>' : ''}
+                </div>
+            `}
+
+            <div class="rp-row">
+                <span class="rp-label">Margin</span>
+                <input class="rp-input" type="number" min="0" value="${Math.round(guide.margin || 0)}" onchange="window.updateLayoutGuide('margin', this.value)">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">Gutter</span>
+                <input class="rp-input" type="number" min="0" value="${Math.round(guide.gutter || 0)}" onchange="window.updateLayoutGuide('gutter', this.value)">
+            </div>
+            <div class="rp-row">
+                <span class="rp-label">Color</span>
+                <input class="rp-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(guide.color || '') ? guide.color : '#F24822'}" oninput="window.updateLayoutGuide('color', this.value)">
+                <input class="rp-input" type="text" value="${escapeHtml(guide.color || '#F24822')}" onchange="window.updateLayoutGuide('color', this.value)">
+            </div>
+        </div>
+    `;
+}
+
+function makeLayoutGuideAccordion(): string {
+    const guide = activeObj?.layoutGuide;
+    const hasGuide = !!guide;
+    const headerButton = activeObj
+        ? `<button class="layout-guide-plus" title="${hasGuide ? 'Layout guide already added' : 'Add layout guide'}" ${hasGuide ? 'disabled' : ''} onclick="event.stopPropagation(); window.addLayoutGuide()"><i class="fa-solid fa-plus"></i></button>`
+        : '';
+
+    return `<div class="right-accordion ${hasGuide ? 'open' : ''}" data-accordion="layout-guide">
+        <div class="right-accordion-header"><span onclick="window.toggleRightAccordion('layout-guide', event)">Layout guide</span>${headerButton}</div>
+        <div class="right-accordion-body" style="display:${hasGuide ? 'block' : 'none'}">${layoutGuidePanel()}</div>
+    </div>`;
 }
 
 (window as any).addLayoutGuide = (): void => {
     if (!activeObj) return;
     saveState();
-    (activeObj as any).layoutGuide = true;
+    activeObj.layoutGuide = {
+        type: 'columns',
+        count: 10,
+        rowCount: 10,
+        color: '#F24822',
+        alignment: 'stretch',
+        size: 0,
+        margin: 0,
+        gutter: 20,
+        visible: true
+    };
     renderRightPanel();
+    draw();
+};
+
+(window as any).updateLayoutGuide = (property: keyof LayoutGuideConfig, value: string): void => {
+    if (!activeObj) return;
+    if (!activeObj.layoutGuide) return;
+
+    saveState();
+    const guide = activeObj.layoutGuide;
+
+    if (property === 'type') {
+        guide.type = value === 'rows' || value === 'grid' ? value : 'columns';
+        if (guide.type === 'columns' && guide.count < 1) guide.count = 10;
+        if (guide.type === 'rows' && guide.rowCount < 1) guide.rowCount = 10;
+    } else if (property === 'alignment') {
+        guide.alignment = value === 'left' || value === 'right' || value === 'center' ? value : 'stretch';
+    } else if (property === 'color') {
+        guide.color = value || '#F24822';
+    } else if (property === 'count' || property === 'rowCount') {
+        guide[property] = Math.max(1, Math.min(100, Math.round(Number(value) || 1))) as never;
+    } else if (property === 'size' || property === 'margin' || property === 'gutter') {
+        guide[property] = Math.max(0, Number(value) || 0) as never;
+    } else if (property === 'visible') {
+        guide.visible = value !== 'false';
+    }
+
+    renderRightPanel();
+    draw();
+};
+
+(window as any).toggleLayoutGuideVisibility = (): void => {
+    if (!activeObj?.layoutGuide) return;
+    saveState();
+    activeObj.layoutGuide.visible = activeObj.layoutGuide.visible === false;
+    renderRightPanel();
+    draw();
+};
+
+(window as any).removeLayoutGuide = (): void => {
+    if (!activeObj?.layoutGuide) return;
+    saveState();
+    delete activeObj.layoutGuide;
+    renderRightPanel();
+    draw();
 };
 
 function exportPanel(): string {
@@ -2037,33 +2327,25 @@ function renderRightPanel(): void {
     if (!panel) return;
     ensureLayerStyles();
     
-    const headerTitle = document.querySelector('.header-title, header .title, .file-title') || document.querySelector('header') || document.querySelector('.top-bar');
-    if (headerTitle && !document.getElementById('dryftify-logo-brand')) {
-        const logoSpan = document.createElement('span');
-        logoSpan.id = 'dryftify-logo-brand';
-        logoSpan.style.cssText = "font-family: 'Nunito', 'Quicksand', sans-serif; font-weight: 800; font-size: 15px; color: #2759FD; letter-spacing: 0.8px; margin-right: 12px; border-radius: 6px;";
-        logoSpan.textContent = 'DRYFTIFY';
-        headerTitle.prepend(logoSpan);
-    }
-
     let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong>${selectedObjectTitle()}</strong><span style="font-size:10px;color:#999">${escapeHtml(currentTool)}</span></div>`;
 
     if (activeObj) {
-        if (isContainer(activeObj)) html += makeAccordion('Frame', 'frame-properties', `<div class="tool-context">${escapeHtml(activeObj.type === 'section' ? 'Section' : 'Frame')} container</div><div class="rp-check"><input type="checkbox" ${activeObj.clipContent ? 'checked' : ''} onchange="toggleClipContent()"><span>Clip content</span></div>`);
-        
-        html += makeAccordion('Position', 'position', positionPanel());
-        html += makeAccordion('Layout', 'layout', layoutPanel());
-        
         if (currentTool === 'scale') {
-            html += makeAccordion('Scale', 'scale-panel', scalePanel());
+            html += makeAccordion('Frame', 'frame-properties', `<div class="tool-context">${escapeHtml(activeObj.type === 'section' ? 'Section' : 'Frame')} container</div><div class="rp-check"><input type="checkbox" ${activeObj.clipContent ? 'checked' : ''} onchange="toggleClipContent()"><span>Clip content</span></div>`, false);
+            html += makeAccordion('Position', 'position', positionPanel(), false);
+            html += makeAccordion('Layout', 'layout', layoutPanel(), false);
+            html += scalePanel();
+        } else {
+            if (isContainer(activeObj)) html += makeAccordion('Frame', 'frame-properties', `<div class="tool-context">${escapeHtml(activeObj.type === 'section' ? 'Section' : 'Frame')} container</div><div class="rp-check"><input type="checkbox" ${activeObj.clipContent ? 'checked' : ''} onchange="toggleClipContent()"><span>Clip content</span></div>`);
+            html += makeAccordion('Position', 'position', positionPanel());
+            html += makeAccordion('Layout', 'layout', layoutPanel());
+            html += makeAccordion('Appearance', 'appearance', appearancePanel());
+            html += makeAccordion('Fill', 'fill', fillPanel());
+            html += makeAccordion('Stroke', 'stroke', strokePanel());
+            html += makeAccordion('Effects', 'effects', effectsPanel());
+            html += makeAccordion('Layout guide', 'layout-guide', layoutGuidePanel());
+            html += makeAccordion('Export', 'export', exportPanel(), false);
         }
-
-        html += makeAccordion('Appearance', 'appearance', appearancePanel());
-        html += makeAccordion('Fill', 'fill', fillPanel());
-        html += makeAccordion('Stroke', 'stroke', strokePanel());
-        html += makeAccordion('Effects', 'effects', effectsPanel());
-        html += makeAccordion('Layout guide', 'layout-guide', layoutGuidePanel());
-        html += makeAccordion('Export', 'export', exportPanel(), false);
     } else if (currentTool === 'frame') {
         html += framePanel();
     } else if ((currentTool === 'image' || currentTool === 'video') && pendingMediaPlacement) {
