@@ -2,11 +2,6 @@ const canvas = document.getElementById('canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 let isAltPressed = false;
 let hoveredObj: DesignObject | null = null;
-let isFillPickerOpen = false;
-let fillPickerTab = 'solid';
-let fillPickerPos = { x: window.innerWidth - 560, y: 320 };
-let isDraggingFillPicker = false;
-let fillPickerDragOffset = { x: 0, y: 0 };
 
 interface DesignObject {
     id: string;
@@ -43,6 +38,12 @@ interface DesignObject {
     baseW?: number;
     baseH?: number;
     anchor?: string;
+    sides?: number;
+    points?: number;
+    innerRadius?: number;
+    fillImage?: string;
+    fillVideo?: string;
+    mediaFit?: string;
 }
 
 let objects: DesignObject[] = [];
@@ -66,6 +67,7 @@ let dropTargetId: string | null = null;
 let dropMode: 'inside' | 'before' | 'after' | null = null;
 
 const CONTAINER_TYPES = new Set(['frame', 'section']);
+const SHAPE_TOOL_TYPES = new Set(['frame', 'rectangle', 'section', 'slice', 'ellipse', 'line', 'arrow', 'polygon', 'star']);
 
 function uid(): string {
     return 'obj_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -113,7 +115,13 @@ function normalizeObject(obj: any): DesignObject {
         paddingBottom: Number(obj.paddingBottom ?? 0),
         paddingLeft: Number(obj.paddingLeft ?? 0),
         effects: obj.effects || [],
-        anchor: obj.anchor || 'C'
+        anchor: obj.anchor || 'C',
+        sides: Number(obj.sides ?? 6),
+        points: Number(obj.points ?? 5),
+        innerRadius: obj.innerRadius === undefined ? 0.5 : Number(obj.innerRadius),
+        fillImage: obj.fillImage || undefined,
+        fillVideo: obj.fillVideo || undefined,
+        mediaFit: obj.mediaFit || 'cover'
     };
 }
 
@@ -384,29 +392,6 @@ function applyScaleWithAnchor(obj: DesignObject, newW: number, newH: number, old
     obj.h = newH;
 }
 
-// Управление Fill модальным окном
-(window as any).toggleFillPicker = (event: MouseEvent): void => {
-    event.stopPropagation();
-    isFillPickerOpen = !isFillPickerOpen;
-    renderRightPanel();
-};
-
-(window as any).closeFillPicker = (event: MouseEvent): void => {
-    event.stopPropagation();
-    isFillPickerOpen = false;
-    renderRightPanel();
-};
-
-(window as any).setFillType = (type: string, event?: MouseEvent): void => {
-    event?.stopPropagation();
-    if (!activeObj) return;
-    saveState();
-    activeObj.fillType = type;
-    fillPickerTab = type;
-    renderRightPanel();
-    draw();
-};
-
 (window as any).updateObjFill = (color: string): void => {
     if (!activeObj) return;
     saveState();
@@ -472,6 +457,331 @@ function applyScaleWithAnchor(obj: DesignObject, newW: number, newH: number, old
     renderRightPanel();
     draw();
 };
+
+/* ---------------- Polygon / Star shape controls ---------------- */
+
+(window as any).updatePolygonSides = (value: string): void => {
+    if (!activeObj || activeObj.type !== 'polygon') return;
+    saveState();
+    activeObj.sides = Math.max(3, Math.min(60, Math.round(parseFloat(value) || 6)));
+    renderRightPanel();
+    draw();
+};
+
+(window as any).updateStarPoints = (value: string): void => {
+    if (!activeObj || activeObj.type !== 'star') return;
+    saveState();
+    activeObj.points = Math.max(3, Math.min(60, Math.round(parseFloat(value) || 5)));
+    renderRightPanel();
+    draw();
+};
+
+(window as any).updateStarRatio = (value: string): void => {
+    if (!activeObj || activeObj.type !== 'star') return;
+    saveState();
+    activeObj.innerRadius = Math.max(0.05, Math.min(0.95, parseFloat(value) / 100));
+    renderRightPanel();
+    draw();
+};
+
+/* ---------------- Image / Video fill & placement handling ---------------- */
+
+const mediaElementCache: Record<string, HTMLImageElement | HTMLVideoElement> = {};
+let pendingMediaPlacement: { kind: 'image' | 'video', src: string, w: number, h: number } | null = null;
+let activeMediaRatio = 16 / 9;
+let mediaPlacementMode: 'insert' | 'replace' = 'insert';
+let mediaRafRunning = false;
+
+function ensureMediaInputs(): { image: HTMLInputElement, video: HTMLInputElement } {
+    let imgInput = document.getElementById('hidden-image-input') as HTMLInputElement | null;
+    if (!imgInput) {
+        imgInput = document.createElement('input');
+        imgInput.type = 'file';
+        imgInput.accept = 'image/*';
+        imgInput.id = 'hidden-image-input';
+        imgInput.style.display = 'none';
+        document.body.appendChild(imgInput);
+        imgInput.addEventListener('change', (e) => {
+            const target = e.target as HTMLInputElement;
+            const file = target.files && target.files[0];
+            if (file) handleMediaFileSelected('image', file);
+            target.value = '';
+        });
+    }
+    let vidInput = document.getElementById('hidden-video-input') as HTMLInputElement | null;
+    if (!vidInput) {
+        vidInput = document.createElement('input');
+        vidInput.type = 'file';
+        vidInput.accept = 'video/*';
+        vidInput.id = 'hidden-video-input';
+        vidInput.style.display = 'none';
+        document.body.appendChild(vidInput);
+        vidInput.addEventListener('change', (e) => {
+            const target = e.target as HTMLInputElement;
+            const file = target.files && target.files[0];
+            if (file) handleMediaFileSelected('video', file);
+            target.value = '';
+        });
+    }
+    return { image: imgInput, video: vidInput };
+}
+
+/* Open native file picker for replacing media from the right panel. */
+(window as any).chooseMediaFile = (kind: 'image' | 'video'): void => {
+    const inputs = ensureMediaInputs();
+    const targetInput = kind === 'image' ? inputs.image : inputs.video;
+    mediaPlacementMode = 'replace';
+    targetInput.value = '';
+    targetInput.click();
+};
+
+/* ---------------------------------------------------------
+   Media insertion dialog used by the Image / Video toolbar
+   --------------------------------------------------------- */
+function ensureMediaDialog(): HTMLElement {
+    let dialog = document.getElementById('draftify-media-dialog');
+    if (dialog) return dialog;
+
+    dialog = document.createElement('div');
+    dialog.id = 'draftify-media-dialog';
+    dialog.innerHTML = `
+        <div class="draftify-media-backdrop">
+            <div class="draftify-media-dialog" role="dialog" aria-modal="true">
+                <div class="draftify-media-header">
+                    <div>
+                        <div class="draftify-media-title">Insert media</div>
+                        <div class="draftify-media-subtitle">Choose what you want to place on the canvas</div>
+                    </div>
+                    <button type="button" class="draftify-media-close" onclick="window.closeMediaDialog()" aria-label="Close">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <div class="draftify-media-options">
+                    <button type="button" class="draftify-media-option" onclick="window.selectMediaFromDialog('image')">
+                        <span class="draftify-media-option-icon image"><i class="fa-regular fa-image"></i></span>
+                        <span class="draftify-media-option-copy">
+                            <strong>Image</strong>
+                            <small>JPG, PNG, GIF, WEBP, SVG</small>
+                        </span>
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </button>
+                    <button type="button" class="draftify-media-option" onclick="window.selectMediaFromDialog('video')">
+                        <span class="draftify-media-option-icon video"><i class="fa-solid fa-video"></i></span>
+                        <span class="draftify-media-option-copy">
+                            <strong>Video</strong>
+                            <small>MP4, WebM, MOV and other video formats</small>
+                        </span>
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </button>
+                </div>
+                <div class="draftify-media-footer">
+                    <i class="fa-solid fa-up-down-left-right"></i>
+                    After choosing a file, drag with the left mouse button to set its size.
+                </div>
+            </div>
+        </div>
+    `;
+
+    const style = document.createElement('style');
+    style.id = 'draftify-media-dialog-style';
+    style.textContent = `
+        #draftify-media-dialog { position:fixed; inset:0; z-index:100000; display:none; }
+        #draftify-media-dialog.open { display:block; }
+        .draftify-media-backdrop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.28); backdrop-filter:blur(3px); }
+        .draftify-media-dialog { width:430px; max-width:calc(100vw - 32px); background:#fff; border:1px solid #ddd; border-radius:12px; box-shadow:0 20px 60px rgba(0,0,0,.18),0 4px 16px rgba(0,0,0,.08); overflow:hidden; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+        .draftify-media-header { display:flex; align-items:flex-start; justify-content:space-between; padding:18px; border-bottom:1px solid #eee; }
+        .draftify-media-title { font-size:15px; font-weight:600; color:#222; }
+        .draftify-media-subtitle { margin-top:4px; font-size:11px; color:#888; }
+        .draftify-media-close { width:28px; height:28px; border:0; background:transparent; border-radius:6px; color:#777; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+        .draftify-media-close:hover { background:#f2f2f2; color:#222; }
+        .draftify-media-options { padding:14px; }
+        .draftify-media-option { width:100%; display:flex; align-items:center; gap:12px; padding:12px; margin-bottom:8px; border:1px solid #e2e2e2; border-radius:9px; background:#fff; cursor:pointer; text-align:left; }
+        .draftify-media-option:last-child { margin-bottom:0; }
+        .draftify-media-option:hover { background:#f8fbff; border-color:#0d99ff; }
+        .draftify-media-option-icon { width:42px; height:42px; flex:none; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:19px; }
+        .draftify-media-option-icon.image { background:#fff0e9; color:#f24822; }
+        .draftify-media-option-icon.video { background:#eeeaff; color:#7357ff; }
+        .draftify-media-option-copy { flex:1; display:flex; flex-direction:column; gap:3px; }
+        .draftify-media-option-copy strong { font-size:12px; color:#222; font-weight:600; }
+        .draftify-media-option-copy small { font-size:10px; color:#999; }
+        .draftify-media-option > .fa-chevron-right { font-size:10px; color:#aaa; }
+        .draftify-media-footer { padding:10px 16px; border-top:1px solid #eee; background:#fafafa; color:#888; font-size:10px; }
+        .draftify-media-footer i { margin-right:5px; }
+    `;
+    document.head.appendChild(style);
+    document.body.appendChild(dialog);
+
+    const backdrop = dialog.querySelector('.draftify-media-backdrop');
+    backdrop?.addEventListener('mousedown', (e) => {
+        if (e.target === backdrop) (window as any).closeMediaDialog();
+    });
+
+    return dialog;
+}
+
+(window as any).openMediaDialog = (): void => {
+    ensureMediaDialog().classList.add('open');
+};
+
+(window as any).closeMediaDialog = (): void => {
+    document.getElementById('draftify-media-dialog')?.classList.remove('open');
+};
+
+(window as any).selectMediaFromDialog = (kind: 'image' | 'video'): void => {
+    const inputs = ensureMediaInputs();
+    const input = kind === 'image' ? inputs.image : inputs.video;
+    mediaPlacementMode = 'insert';
+    currentTool = kind;
+    (window as any).setToolState(kind);
+    (window as any).closeMediaDialog();
+    input.value = '';
+    input.click();
+};
+
+(window as any).triggerImageTool = (): void => {
+    mediaPlacementMode = 'insert';
+    currentTool = 'image';
+    (window as any).setToolState('image');
+    (window as any).openMediaDialog();
+};
+
+(window as any).triggerVideoTool = (): void => {
+    mediaPlacementMode = 'insert';
+    currentTool = 'video';
+    (window as any).setToolState('video');
+    (window as any).openMediaDialog();
+};
+
+function handleMediaFileSelected(kind: 'image' | 'video', file: File): void {
+    const reader = new FileReader();
+    reader.onload = () => {
+        const dataUrl = reader.result as string;
+        if (kind === 'image') {
+            const img = new Image();
+            img.onload = () => {
+                if (mediaPlacementMode === 'replace' && activeObj && !SHAPE_TOOL_TYPES.has(currentTool)) {
+                    saveState();
+                    activeObj.fillType = 'image';
+                    activeObj.fillImage = dataUrl;
+                    delete mediaElementCache[activeObj.id];
+                    renderRightPanel();
+                    draw();
+                } else {
+                    pendingMediaPlacement = { kind: 'image', src: dataUrl, w: img.naturalWidth || 200, h: img.naturalHeight || 200 };
+                    activeMediaRatio = (img.naturalWidth || 200) / (img.naturalHeight || 200);
+                    mediaPlacementMode = 'insert';
+                    currentTool = 'image';
+                    canvas.style.cursor = 'crosshair';
+                }
+            };
+            img.src = dataUrl;
+        } else {
+            const video = document.createElement('video');
+            video.src = dataUrl;
+            video.muted = true;
+            video.loop = true;
+            video.playsInline = true;
+            video.onloadedmetadata = () => {
+                if (mediaPlacementMode === 'replace' && activeObj && !SHAPE_TOOL_TYPES.has(currentTool)) {
+                    saveState();
+                    activeObj.fillType = 'video';
+                    activeObj.fillVideo = dataUrl;
+                    delete mediaElementCache[activeObj.id];
+                    renderRightPanel();
+                    draw();
+                } else {
+                    pendingMediaPlacement = { kind: 'video', src: dataUrl, w: video.videoWidth || 320, h: video.videoHeight || 180 };
+                    activeMediaRatio = (video.videoWidth || 320) / (video.videoHeight || 180);
+                    mediaPlacementMode = 'insert';
+                    currentTool = 'video';
+                    canvas.style.cursor = 'crosshair';
+                }
+            };
+        }
+    };
+    reader.readAsDataURL(file);
+}
+
+function beginMediaPlacementObject(kind: 'image' | 'video', src: string, worldPos: { x: number; y: number }): void {
+    saveState();
+    const name = `${kind === 'image' ? 'Image' : 'Video'} ${objects.filter(o => o.fillType === kind).length + 1}`;
+    activeObj = normalizeObject({
+        id: uid(),
+        type: 'rectangle',
+        name,
+        x: worldPos.x,
+        y: worldPos.y,
+        w: 0,
+        h: 0,
+        fillType: kind,
+        fillImage: kind === 'image' ? src : undefined,
+        fillVideo: kind === 'video' ? src : undefined,
+        opacity: '100%',
+        radius: '0',
+        aspectLocked: true,
+        parentId: null // Гарантирует, что объект создается на главном уровне, а не внутри фрейма
+    });
+    syncActive();
+    objects.push(activeObj);
+    isDrawing = true;
+    startMouse = { x: eventMouseX, y: eventMouseY };
+}
+
+function getMediaElement(obj: DesignObject): HTMLImageElement | HTMLVideoElement | null {
+    if (obj.fillType === 'image' && obj.fillImage) {
+        let el = mediaElementCache[obj.id] as HTMLImageElement;
+        if (!el || el.tagName !== 'IMG' || el.src !== obj.fillImage) {
+            el = new Image();
+            el.src = obj.fillImage;
+            mediaElementCache[obj.id] = el;
+        }
+        return el.complete ? el : null;
+    }
+    if (obj.fillType === 'video' && obj.fillVideo) {
+        let el = mediaElementCache[obj.id] as HTMLVideoElement;
+        if (!el || el.tagName !== 'VIDEO' || el.src !== obj.fillVideo) {
+            el = document.createElement('video');
+            el.src = obj.fillVideo;
+            el.muted = true;
+            el.loop = true;
+            el.playsInline = true;
+            el.autoplay = true;
+            el.play().catch(() => {});
+            mediaElementCache[obj.id] = el;
+        }
+        if (el.paused) el.play().catch(() => {});
+        return el.readyState >= 2 ? el : null;
+    }
+    return null;
+}
+
+function drawMediaCover(context: CanvasRenderingContext2D, media: HTMLImageElement | HTMLVideoElement, w: number, h: number): void {
+    const mediaW = (media as HTMLVideoElement).videoWidth || (media as HTMLImageElement).naturalWidth || w;
+    const mediaH = (media as HTMLVideoElement).videoHeight || (media as HTMLImageElement).naturalHeight || h;
+    if (!mediaW || !mediaH) return;
+    const scale = Math.max(w / mediaW, h / mediaH);
+    const drawW = mediaW * scale;
+    const drawH = mediaH * scale;
+    const offsetX = (w - drawW) / 2;
+    const offsetY = (h - drawH) / 2;
+    context.drawImage(media as CanvasImageSource, offsetX, offsetY, drawW, drawH);
+}
+
+function ensureMediaLoop(): void {
+    if (mediaRafRunning) return;
+    const hasVideo = () => objects.some(o => o.fillType === 'video' && o.fillVideo);
+    if (!hasVideo()) return;
+    mediaRafRunning = true;
+    const step = () => {
+        if (hasVideo()) {
+            draw();
+            requestAnimationFrame(step);
+        } else {
+            mediaRafRunning = false;
+        }
+    };
+    requestAnimationFrame(step);
+}
 
 const framePresetsData: Record<string, { name: string, w: number, h: number }[]> = {
     Phone: [
@@ -565,9 +875,11 @@ function beginNewObject(tool: string, worldPos: { x: number; y: number }): void 
     if (tool === 'section') { name = `Section ${objects.filter(o => o.type === 'section').length + 1}`; fill = 'rgba(255,255,255,0.4)'; }
     if (tool === 'slice') { name = `Slice ${objects.filter(o => o.type === 'slice').length + 1}`; fill = 'rgba(0,153,255,0.05)'; }
     if (tool === 'ellipse') { name = `Ellipse ${objects.filter(o => o.type === 'ellipse').length + 1}`; fill = '#D9D9D9'; }
+    if (tool === 'polygon') { name = `Polygon ${objects.filter(o => o.type === 'polygon').length + 1}`; fill = '#D9D9D9'; }
+    if (tool === 'star') { name = `Star ${objects.filter(o => o.type === 'star').length + 1}`; fill = '#D9D9D9'; }
     if (tool === 'line' || tool === 'arrow') { name = `${tool[0].toUpperCase() + tool.slice(1)} ${objects.filter(o => o.type === tool).length + 1}`; }
     saveState();
-    activeObj = normalizeObject({ id: uid(), type: tool, name, x: worldPos.x, y: worldPos.y, w: 0, h: 0, fill, opacity: '100%', radius: '0', parentId: null });
+    activeObj = normalizeObject({ id: uid(), type: tool, name, x: worldPos.x, y: worldPos.y, w: 0, h: 0, fill, opacity: '100%', radius: '0', parentId: null, sides: 6, points: 5, innerRadius: 0.5 });
     syncActive();
     objects.push(activeObj);
     isDrawing = true;
@@ -584,7 +896,15 @@ canvas.addEventListener('mousedown', (e: MouseEvent) => {
     const worldPos = screenToWorld(e.clientX, e.clientY);
     const tool = currentTool.toLowerCase();
 
-    if (['frame', 'rectangle', 'section', 'slice', 'ellipse', 'line', 'arrow'].includes(tool)) {
+    if ((tool === 'image' || tool === 'video') && pendingMediaPlacement) {
+        beginMediaPlacementObject(pendingMediaPlacement.kind, pendingMediaPlacement.src, worldPos);
+        pendingMediaPlacement = null;
+        mediaPlacementMode = 'insert';
+        draw();
+        return;
+    }
+
+    if (SHAPE_TOOL_TYPES.has(tool)) {
         beginNewObject(tool, worldPos);
         draw();
         return;
@@ -634,18 +954,6 @@ canvas.addEventListener('mousedown', (e: MouseEvent) => {
 });
 
 window.addEventListener('mousemove', (e: MouseEvent) => {
-    if (isDraggingFillPicker) {
-        fillPickerPos.x += e.clientX - lastDragMouse.x;
-        fillPickerPos.y += e.clientY - lastDragMouse.y;
-        lastDragMouse = { x: e.clientX, y: e.clientY };
-        const popup = document.getElementById('fill-picker-popup');
-        if (popup) {
-            popup.style.left = fillPickerPos.x + 'px';
-            popup.style.top = fillPickerPos.y + 'px';
-        }
-        return;
-    }
-
     const wp = screenToWorld(e.clientX, e.clientY);
     hoveredObj = getHitObject(wp);
 
@@ -658,11 +966,51 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
     const my = e.clientY - rect.top;
     const tool = currentTool.toLowerCase();
 
-    if (['frame', 'rectangle', 'section', 'slice', 'ellipse', 'line', 'arrow'].includes(tool)) {
+    if (tool === 'image' || tool === 'video') {
+        canvas.style.cursor = 'crosshair';
+
+        if (isDrawing && activeObj) {
+            let dx = wp.x - activeObj.x;
+            let dy = wp.y - activeObj.y;
+            const ratio = activeMediaRatio > 0 ? activeMediaRatio : 16 / 9;
+
+            /* Keep the source aspect ratio while drawing the placement box. */
+            if (e.shiftKey || activeObj.aspectLocked) {
+                if (Math.abs(dx) >= Math.abs(dy)) {
+                    dy = Math.sign(dy || 1) * Math.abs(dx) / ratio;
+                } else {
+                    dx = Math.sign(dx || 1) * Math.abs(dy) * ratio;
+                }
+            }
+
+            activeObj.w = dx;
+            activeObj.h = dy;
+            updateInputs();
+            draw();
+        }
+        return;
+    }
+
+    if (SHAPE_TOOL_TYPES.has(tool)) {
         canvas.style.cursor = 'crosshair';
         if (isDrawing && activeObj) {
-            activeObj.w = wp.x - activeObj.x;
-            activeObj.h = wp.y - activeObj.y;
+            let dx = wp.x - activeObj.x;
+            let dy = wp.y - activeObj.y;
+
+            if (activeObj.type === 'line' || activeObj.type === 'arrow') {
+                if (Math.abs(dx) >= Math.abs(dy)) {
+                    dy = 0;
+                } else {
+                    dx = 0;
+                }
+            } else if (e.shiftKey || activeObj.aspectLocked) {
+                const size = Math.max(Math.abs(dx), Math.abs(dy));
+                dx = (dx < 0 ? -1 : 1) * size;
+                dy = (dy < 0 ? -1 : 1) * size;
+            }
+
+            activeObj.w = dx;
+            activeObj.h = dy;
             draw();
         }
         return;
@@ -766,9 +1114,11 @@ window.addEventListener('mousemove', (e: MouseEvent) => {
     }
 });
 
-window.addEventListener('mouseup', () => {
-    isDraggingFillPicker = false;
+window.addEventListener('mouseup', (e: MouseEvent) => {
     if (isDrawing && activeObj) {
+        if (activeObj.type !== 'line' && activeObj.type !== 'arrow' && e.shiftKey) {
+            activeObj.aspectLocked = true;
+        }
         if (activeObj.w < 0) { activeObj.x += activeObj.w; activeObj.w = Math.abs(activeObj.w); }
         if (activeObj.h < 0) { activeObj.y += activeObj.h; activeObj.h = Math.abs(activeObj.h); }
         if (activeObj.w < 2 && activeObj.h < 2) {
@@ -776,7 +1126,12 @@ window.addEventListener('mouseup', () => {
             activeObj = null;
             syncActive();
         } else {
-            assignParent(activeObj);
+            // Для изображений и видео принудительно оставляем parentId равным null (на верхнем уровне)
+            if (activeObj.fillType !== 'image' && activeObj.fillType !== 'video') {
+                assignParent(activeObj);
+            } else {
+                activeObj.parentId = null;
+            }
             updateInputs();
         }
 
@@ -803,6 +1158,13 @@ window.addEventListener('mouseup', () => {
     }
     isPanning = false;
     isDrawing = false;
+    if (currentTool === 'image' || currentTool === 'video') {
+        currentTool = 'move';
+        (window as any).setToolState('move');
+        const moveBtn = document.getElementById('main-tool-1');
+        if (moveBtn) moveBtn.classList.add('active-tool');
+        mediaPlacementMode = 'insert';
+    }
     isDraggingObj = false;
     activeResizeHandle = null;
     clearParentHighlights();
@@ -844,6 +1206,70 @@ function roundedRectPath(context: CanvasRenderingContext2D, x: number, y: number
     context.roundRect(x, y, w, h, radius);
 }
 
+function polygonPath(context: CanvasRenderingContext2D, w: number, h: number, sides: number): void {
+    const n = Math.max(3, Math.round(sides));
+    const cx = w / 2;
+    const cy = h / 2;
+    const rx = Math.abs(w) / 2;
+    const ry = Math.abs(h) / 2;
+    context.beginPath();
+    for (let i = 0; i < n; i++) {
+        const angle = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+        const px = cx + rx * Math.cos(angle);
+        const py = cy + ry * Math.sin(angle);
+        if (i === 0) context.moveTo(px, py); else context.lineTo(px, py);
+    }
+    context.closePath();
+}
+
+function starPath(context: CanvasRenderingContext2D, w: number, h: number, points: number, innerRatio: number): void {
+    const n = Math.max(3, Math.round(points));
+    const cx = w / 2;
+    const cy = h / 2;
+    const rx = Math.abs(w) / 2;
+    const ry = Math.abs(h) / 2;
+    const ratio = Math.max(0.05, Math.min(0.95, innerRatio));
+    context.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+        const angle = -Math.PI / 2 + (i * Math.PI) / n;
+        const r = i % 2 === 0 ? 1 : ratio;
+        const px = cx + rx * r * Math.cos(angle);
+        const py = cy + ry * r * Math.sin(angle);
+        if (i === 0) context.moveTo(px, py); else context.lineTo(px, py);
+    }
+    context.closePath();
+}
+
+function applyFillStyle(obj: DesignObject, w: number, h: number): boolean {
+    if (obj.fillType === 'image' || obj.fillType === 'video') {
+        const media = getMediaElement(obj);
+        if (media) {
+            ctx.save();
+            ctx.clip();
+            drawMediaCover(ctx, media, w, h);
+            ctx.restore();
+        } else {
+            ctx.fillStyle = '#E5E5E5';
+            ctx.fill();
+        }
+        return true;
+    }
+    if (obj.fillType === 'gradient' && obj.fillGradient) {
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, obj.fillGradient.color1);
+        grad.addColorStop(1, obj.fillGradient.color2);
+        ctx.fillStyle = grad;
+    } else {
+        ctx.fillStyle = obj.fill;
+    }
+    ctx.fill();
+    return true;
+}
+
+function hasStroke(obj: DesignObject): boolean {
+    return (obj.strokeWidth ?? 1) > 0;
+}
+
 function drawObject(obj: DesignObject): void {
     if (obj.visible === false || obj.fillVisible === false) return;
     ctx.save();
@@ -855,49 +1281,56 @@ function drawObject(obj: DesignObject): void {
     if (obj.type === 'ellipse') {
         ctx.beginPath();
         ctx.ellipse(obj.w / 2, obj.h / 2, Math.abs(obj.w / 2), Math.abs(obj.h / 2), 0, 0, Math.PI * 2);
-        if (obj.fillType === 'gradient' && obj.fillGradient) {
-            const grad = ctx.createLinearGradient(0, 0, obj.w, obj.h);
-            grad.addColorStop(0, obj.fillGradient.color1);
-            grad.addColorStop(1, obj.fillGradient.color2);
-            ctx.fillStyle = grad;
-        } else {
-            ctx.fillStyle = obj.fill;
-        }
-        ctx.fill();
-        ctx.strokeStyle = obj.stroke || '#D0D0D0';
-        ctx.lineWidth = obj.strokeWidth || 1;
-        ctx.stroke();
-    } else if (obj.type === 'line' || obj.type === 'arrow') {
-        ctx.strokeStyle = obj.stroke || '#222';
-        ctx.lineWidth = obj.strokeWidth || 2;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(obj.w, obj.h);
-        ctx.stroke();
-        if (obj.type === 'arrow') {
-            const angle = Math.atan2(obj.h, obj.w);
-            const size = 10;
-            ctx.beginPath();
-            ctx.moveTo(obj.w, obj.h);
-            ctx.lineTo(obj.w - size * Math.cos(angle - Math.PI / 6), obj.h - size * Math.sin(angle - Math.PI / 6));
-            ctx.moveTo(obj.w, obj.h);
-            ctx.lineTo(obj.w - size * Math.cos(angle + Math.PI / 6), obj.h - size * Math.sin(angle + Math.PI / 6));
+        applyFillStyle(obj, obj.w, obj.h);
+        if (obj.isTargetParent || hasStroke(obj)) {
+            ctx.strokeStyle = obj.isTargetParent ? '#0D99FF' : (obj.stroke || '#D0D0D0');
+            ctx.lineWidth = obj.isTargetParent ? 2.5 : (obj.strokeWidth ?? 1);
             ctx.stroke();
         }
-    } else {
-        if (obj.fillType === 'gradient' && obj.fillGradient) {
-            const grad = ctx.createLinearGradient(0, 0, obj.w, obj.h);
-            grad.addColorStop(0, obj.fillGradient.color1);
-            grad.addColorStop(1, obj.fillGradient.color2);
-            ctx.fillStyle = grad;
-        } else {
-            ctx.fillStyle = obj.fill;
+    } else if (obj.type === 'polygon') {
+        polygonPath(ctx, obj.w, obj.h, obj.sides ?? 6);
+        applyFillStyle(obj, obj.w, obj.h);
+        if (obj.isTargetParent || hasStroke(obj)) {
+            ctx.strokeStyle = obj.isTargetParent ? '#0D99FF' : (obj.stroke || '#CCCCCC');
+            ctx.lineWidth = obj.isTargetParent ? 2.5 : (obj.strokeWidth ?? 1);
+            ctx.stroke();
         }
+    } else if (obj.type === 'star') {
+        starPath(ctx, obj.w, obj.h, obj.points ?? 5, obj.innerRadius ?? 0.5);
+        applyFillStyle(obj, obj.w, obj.h);
+        if (obj.isTargetParent || hasStroke(obj)) {
+            ctx.strokeStyle = obj.isTargetParent ? '#0D99FF' : (obj.stroke || '#CCCCCC');
+            ctx.lineWidth = obj.isTargetParent ? 2.5 : (obj.strokeWidth ?? 1);
+            ctx.stroke();
+        }
+    } else if (obj.type === 'line' || obj.type === 'arrow') {
+        if (hasStroke(obj)) {
+            ctx.strokeStyle = obj.stroke || '#222';
+            ctx.lineWidth = obj.strokeWidth ?? 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(obj.w, obj.h);
+            ctx.stroke();
+            if (obj.type === 'arrow') {
+                const angle = Math.atan2(obj.h, obj.w);
+                const size = 10;
+                ctx.beginPath();
+                ctx.moveTo(obj.w, obj.h);
+                ctx.lineTo(obj.w - size * Math.cos(angle - Math.PI / 6), obj.h - size * Math.sin(angle - Math.PI / 6));
+                ctx.moveTo(obj.w, obj.h);
+                ctx.lineTo(obj.w - size * Math.cos(angle + Math.PI / 6), obj.h - size * Math.sin(angle + Math.PI / 6));
+                ctx.stroke();
+            }
+        }
+    } else {
         roundedRectPath(ctx, 0, 0, obj.w, obj.h, Number(obj.radius) || 0);
-        ctx.fill();
-        ctx.strokeStyle = obj.isTargetParent ? '#0D99FF' : (obj.stroke || '#CCCCCC');
-        ctx.lineWidth = obj.isTargetParent ? 2.5 : (obj.strokeWidth || 1);
-        ctx.stroke();
+        applyFillStyle(obj, obj.w, obj.h);
+        if (obj.isTargetParent || hasStroke(obj)) {
+            roundedRectPath(ctx, 0, 0, obj.w, obj.h, Number(obj.radius) || 0);
+            ctx.strokeStyle = obj.isTargetParent ? '#0D99FF' : (obj.stroke || '#CCCCCC');
+            ctx.lineWidth = obj.isTargetParent ? 2.5 : (obj.strokeWidth ?? 1);
+            ctx.stroke();
+        }
         if (obj.clipContent && isContainer(obj)) {
             ctx.save();
             roundedRectPath(ctx, 0, 0, obj.w, obj.h, Number(obj.radius) || 0);
@@ -1110,9 +1543,15 @@ function layerIcon(type: string): string {
     const icons: Record<string, string> = {
         frame: 'fa-hashtag', section: 'fa-layer-group', rectangle: 'fa-square', ellipse: 'fa-circle',
         line: 'fa-slash', arrow: 'fa-arrow-up-right', text: 'fa-t', pen: 'fa-pen-nib', pencil: 'fa-pencil',
-        slice: 'fa-scissors', image: 'fa-image'
+        slice: 'fa-scissors', image: 'fa-image', polygon: 'fa-draw-polygon', star: 'fa-star', video: 'fa-video'
     };
     return icons[type] || 'fa-square';
+}
+
+function layerIconFor(obj: DesignObject): string {
+    if (obj.type === 'rectangle' && obj.fillType === 'image') return 'fa-image';
+    if (obj.type === 'rectangle' && obj.fillType === 'video') return 'fa-video';
+    return layerIcon(obj.type);
 }
 
 function renderLayerNode(obj: DesignObject, depth: number): string {
@@ -1126,7 +1565,7 @@ function renderLayerNode(obj: DesignObject, depth: number): string {
     return `<div class="layer-node-wrap" data-layer-wrap="${obj.id}">
         <div class="layer-row${selected}${expanded}" data-layer-id="${obj.id}" draggable="true" style="padding-left:${8 + depth * 16}px">
             ${hasChildren ? `<button class="layer-chevron" onclick="window.toggleLayerExpanded('${obj.id}', event)"><i class="fa-solid fa-chevron-right"></i></button>` : '<span class="layer-chevron-spacer"></span>'}
-            <span class="layer-icon"><i class="fa-solid ${layerIcon(obj.type)}"></i></span>
+            <span class="layer-icon"><i class="fa-solid ${layerIconFor(obj)}"></i></span>
             <span class="layer-name">${escapeHtml(obj.name)}</span>
             <span class="layer-actions">${visibility}${lock}</span>
         </div>
@@ -1171,7 +1610,12 @@ function ensureLayerStyles(): void {
         .rp-button:hover { background:#f4f4f4; }
         .rp-check { display:flex;align-items:center;gap:7px;font-size:11px;color:#555;margin:7px 0; }
         .rp-color { width:30px;height:26px;border:1px solid #ddd;border-radius:5px;padding:0;background:transparent; }
+        .rp-slider-row { display:flex;align-items:center;gap:8px;margin-bottom:8px; }
+        .rp-slider-row input[type="range"] { flex:1; }
+        .rp-slider-val { width:30px;text-align:right;font-size:11px;color:#555; }
         .tool-context { padding:8px 0 12px;font-size:11px;color:#777; }
+        .media-thumb { width:100%;height:80px;border-radius:6px;background-size:cover;background-position:center;border:1px solid #e4e4e4;margin-bottom:8px;position:relative;overflow:hidden; }
+        .media-thumb video { width:100%;height:100%;object-fit:cover; }
     `;
     document.head.appendChild(style);
 }
@@ -1416,11 +1860,47 @@ function scalePanel(): string {
     `;
 }
 
+function shapePropertiesPanel(): string {
+    if (!activeObj) return '';
+    if (activeObj.type === 'polygon') {
+        const sides = activeObj.sides ?? 6;
+        return `
+            <div class="rp-slider-row">
+                <span class="rp-label">Sides</span>
+                <input type="range" min="3" max="24" step="1" value="${sides}" oninput="window.updatePolygonSides(this.value); this.nextElementSibling.textContent=this.value;">
+                <span class="rp-slider-val">${sides}</span>
+            </div>
+        `;
+    }
+    if (activeObj.type === 'star') {
+        const points = activeObj.points ?? 5;
+        const ratioPct = Math.round((activeObj.innerRadius ?? 0.5) * 100);
+        return `
+            <div class="rp-slider-row">
+                <span class="rp-label">Points</span>
+                <input type="range" min="3" max="24" step="1" value="${points}" oninput="window.updateStarPoints(this.value); this.nextElementSibling.textContent=this.value;">
+                <span class="rp-slider-val">${points}</span>
+            </div>
+            <div class="rp-slider-row">
+                <span class="rp-label">Ratio</span>
+                <input type="range" min="5" max="95" step="1" value="${ratioPct}" oninput="window.updateStarRatio(this.value); this.nextElementSibling.textContent=this.value+'%';">
+                <span class="rp-slider-val">${ratioPct}%</span>
+            </div>
+        `;
+    }
+    return '';
+}
+
 function appearancePanel(): string {
     if (!activeObj) return `<div class="tool-context">Appearance controls appear when an object is selected.</div>`;
+    const shapeExtras = shapePropertiesPanel();
+    const cornerRow = (activeObj.type === 'polygon' || activeObj.type === 'star' || activeObj.type === 'ellipse')
+        ? ''
+        : `<div class="rp-row"><span class="rp-label">Corner radius</span><input class="rp-input" type="number" value="${activeObj.radius || 0}" onchange="updateObjRadius(this.value)"></div>`;
     return `
         <div class="rp-row"><span class="rp-label">Opacity</span><input class="rp-input" type="text" value="${escapeHtml(activeObj.opacity)}" onchange="updateObjOpacity(this.value)"></div>
-        <div class="rp-row"><span class="rp-label">Corner radius</span><input class="rp-input" type="number" value="${activeObj.radius || 0}" onchange="updateObjRadius(this.value)"></div>
+        ${cornerRow}
+        ${shapeExtras}
     `;
 }
 
@@ -1429,72 +1909,44 @@ function fillPanel(): string {
     const fColor = activeObj.fill || '#D9D9D9';
     const fOpacity = activeObj.fillOpacity ?? 100;
     const isVisible = activeObj.fillVisible !== false;
+    const isMedia = activeObj.fillType === 'image' || activeObj.fillType === 'video';
+    const isVideo = activeObj.fillType === 'video';
+    const mediaSrc = isVideo ? activeObj.fillVideo : activeObj.fillImage;
 
-    let pickerHtml = '';
-    if (isFillPickerOpen) {
-        pickerHtml = `
-            <div id="fill-picker-popup" onmousedown="window.startDraggingFill(event)" style="position:fixed; left:${fillPickerPos.x}px; top:${fillPickerPos.y}px; background:#fff; border:1px solid #ddd; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,0.2); width:260px; z-index:99999; font-size:12px; user-select:none;" onclick="event.stopPropagation()">
-                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid #eee; cursor:move; background:#fafafa; border-top-left-radius:10px; border-top-right-radius:10px;">
-                    <div style="display:flex; gap:12px; font-weight:600; font-size:12px;">
-                        <span style="cursor:pointer; color:${fillPickerTab==='solid'||fillPickerTab==='gradient'||fillPickerTab==='pattern'||fillPickerTab==='image'||fillPickerTab==='video'||fillPickerTab==='blend'?'#000':'#888'}" onclick="window.setFillType('solid', event)">Custom</span>
-                        <span style="cursor:pointer; color:${fillPickerTab==='shared'?'#000':'#888'}" onclick="window.setFillType('shared', event)">Libraries</span>
-                    </div>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                        <i class="fa-solid fa-xmark" style="cursor:pointer; color:#777; font-size:14px; padding:2px;" onclick="window.closeFillPicker(event)" title="Close"></i>
-                    </div>
-                </div>
+    const swatchColor = /^#([0-9a-f]{6})$/i.test(fColor) ? fColor : '#d9d9d9';
 
-                <div style="padding:12px;" onclick="event.stopPropagation()">
-                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #eee; padding-bottom:10px; margin-bottom:10px; color:#555; font-size:14px;">
-                        <i class="fa-solid fa-square" style="cursor:pointer; color:${fillPickerTab==='solid'?'#0d99ff':'#777'}" onclick="window.setFillType('solid', event)" title="Solid"></i>
-                        <i class="fa-solid fa-circle-half-stroke" style="cursor:pointer; color:${fillPickerTab==='gradient'?'#0d99ff':'#777'}" onclick="window.setFillType('gradient', event)" title="Gradient"></i>
-                        <i class="fa-solid fa-border-all" style="cursor:pointer; color:${fillPickerTab==='pattern'?'#0d99ff':'#777'}" onclick="window.setFillType('pattern', event)" title="Pattern"></i>
-                        <i class="fa-solid fa-image" style="cursor:pointer; color:${fillPickerTab==='image'?'#0d99ff':'#777'}" onclick="window.setFillType('image', event)" title="Image"></i>
-                        <i class="fa-solid fa-video" style="cursor:pointer; color:${fillPickerTab==='video'?'#0d99ff':'#777'}" onclick="window.setFillType('video', event)" title="Video"></i>
-                        <i class="fa-solid fa-share-nodes" style="cursor:pointer; color:${fillPickerTab==='shared'?'#0d99ff':'#777'}" onclick="window.setFillType('shared', event)" title="Shared"></i>
-                        <i class="fa-solid fa-droplet" style="cursor:pointer; color:${fillPickerTab==='blend'?'#0d99ff':'#777'}" onclick="window.setFillType('blend', event)" title="Blend Mode"></i>
-                    </div>
-
-                    ${activeObj.fillType === 'gradient' ? `
-                        <div style="margin-bottom:8px; font-weight:500;">Gradient Colors:</div>
-                        <div style="display:flex; gap:6px; margin-bottom:8px;">
-                            <input type="color" value="${activeObj.fillGradient?.color1 || '#ffffff'}" oninput="activeObj.fillGradient.color1=this.value;draw();" style="flex:1; height:30px; border:1px solid #ddd; border-radius:4px; background:none;">
-                            <input type="color" value="${activeObj.fillGradient?.color2 || '#000000'}" oninput="activeObj.fillGradient.color2=this.value;draw();" style="flex:1; height:30px; border:1px solid #ddd; border-radius:4px; background:none;">
-                        </div>
-                    ` : `
-                        <input type="color" value="${/^#([0-9a-f]{6})$/i.test(fColor) ? fColor : '#ffffff'}" oninput="updateObjFill(this.value)" style="width:100%; height:140px; border:none; border-radius:6px; cursor:pointer; margin-bottom:10px; background:transparent;">
-                        <div style="display:flex; gap:6px; align-items:center;">
-                            <input class="rp-input" type="text" value="${escapeHtml(fColor)}" oninput="updateObjFill(this.value)">
-                            <input class="rp-input" type="number" value="${fOpacity}" min="0" max="100" oninput="updateFillOpacity(this.value)" style="width:50px;">%
-                        </div>
-                    `}
-                </div>
-            </div>
-        `;
-    }
+    const mediaThumb = isMedia
+        ? (mediaSrc
+            ? (isVideo
+                ? `<div class="media-thumb"><video src="${mediaSrc}" muted loop autoplay playsinline></video></div>`
+                : `<div class="media-thumb" style="background-image:url('${mediaSrc}')"></div>`)
+            : `<div class="media-thumb" style="display:flex;align-items:center;justify-content:center;color:#aaa;"><i class="fa-solid ${isVideo ? 'fa-video' : 'fa-image'}"></i></div>`)
+        : '';
 
     return `
-        <div class="rp-row" style="position:relative;">
-            <div style="width:18px;height:18px;background:${fColor};border:1px solid #ccc;border-radius:3px;cursor:pointer;" onclick="window.toggleFillPicker(event)"></div>
-            <input class="rp-input" type="text" value="${escapeHtml(fColor)}" oninput="updateObjFill(this.value)">
+        <div class="rp-row">
+            <input class="rp-color" type="color" value="${swatchColor}" ${isMedia ? 'disabled' : ''} oninput="updateObjFill(this.value)">
+            <input class="rp-input" type="text" value="${escapeHtml(isMedia ? (isVideo ? 'Video' : 'Image') : fColor)}" ${isMedia ? 'readonly' : ''} oninput="updateObjFill(this.value)">
             <input class="rp-input" type="number" value="${fOpacity}" min="0" max="100" oninput="updateFillOpacity(this.value)" style="width:42px;flex:none;">
             <span style="font-size:10px;color:#777;">%</span>
             <i class="fa-solid ${isVisible ? 'fa-eye' : 'fa-eye-slash'}" style="cursor:pointer;color:#777;padding:0 4px;" onclick="window.toggleFillVisibility(event)" title="Toggle visibility"></i>
             <i class="fa-solid fa-minus" style="cursor:pointer;color:#999;" onclick="window.updateObjFill('transparent')" title="Remove fill"></i>
-            ${pickerHtml}
+        </div>
+        ${mediaThumb}
+        <div class="rp-row" style="gap:6px;">
+            <button class="rp-button" style="flex:1" onclick="window.chooseMediaFile('image')">${isMedia && !isVideo ? 'Replace image' : 'Use image'}</button>
+            <button class="rp-button" style="flex:1" onclick="window.chooseMediaFile('video')">${isMedia && isVideo ? 'Replace video' : 'Use video'}</button>
+            ${isMedia ? `<button class="rp-button" onclick="window.setFillSolid()" title="Back to solid color"><i class="fa-solid fa-square"></i></button>` : ''}
         </div>
     `;
 }
 
-// Глобальная функция для старта перетаскивания
-(window as any).startDraggingFill = (e: MouseEvent): void => {
-    // Проверяем, что кликнули именно по шапке, а не по внутренним элементам управления (инпутам/иконкам)
-    const target = e.target as HTMLElement;
-    if (target.tagName === 'INPUT' || target.tagName === 'I' || target.tagName === 'SPAN' && target.closest('.fa-xmark')) return;
-    
-    isDraggingFillPicker = true;
-    lastDragMouse = { x: e.clientX, y: e.clientY };
-    e.stopPropagation();
+(window as any).setFillSolid = (): void => {
+    if (!activeObj) return;
+    saveState();
+    activeObj.fillType = 'solid';
+    renderRightPanel();
+    draw();
 };
 
 function strokePanel(): string {
@@ -1554,6 +2006,11 @@ function framePanel(): string {
     return `<div class="tool-context">Draw a Frame on the canvas, or select an existing Frame to edit it.</div>`;
 }
 
+function mediaToolPanel(kind: 'image' | 'video'): string {
+    return `<div class="tool-context">Click anywhere on the canvas to place the ${kind === 'image' ? 'image' : 'video'} you selected.</div>
+    <div class="rp-row"><button class="rp-button" onclick="window.chooseMediaFile('${kind}')">Choose a different ${kind === 'image' ? 'image' : 'video'}</button></div>`;
+}
+
 function toolSpecificPanel(): string {
     const tool = currentTool.toLowerCase();
     const descriptions: Record<string, string> = {
@@ -1565,13 +2022,15 @@ function toolSpecificPanel(): string {
         slice: 'Create a Slice area.',
         rectangle: 'Create rectangles.',
         ellipse: 'Create ellipses.',
+        polygon: 'Create polygons. Adjust the number of sides after placing.',
+        star: 'Create stars. Adjust points and ratio after placing.',
         line: 'Create lines.',
         arrow: 'Create arrows.',
-        polygon: 'Create polygons.',
-        star: 'Create stars.',
         pen: 'Draw vector paths.',
         pencil: 'Draw freehand paths.',
-        text: 'Create text layers.'
+        text: 'Create text layers.',
+        image: 'Place an image on the canvas.',
+        video: 'Place a video on the canvas.'
     };
     return `<div class="tool-context"><strong>${escapeHtml(tool.charAt(0).toUpperCase() + tool.slice(1))}</strong><br>${escapeHtml(descriptions[tool] || 'Tool options.')}</div>`;
 }
@@ -1581,7 +2040,6 @@ function renderRightPanel(): void {
     if (!panel) return;
     ensureLayerStyles();
     
-    // Обновляем шапку с логотипом DRYFTIFY (#2759FD, более округлый шрифт Nunito) слева от названия документа
     const headerTitle = document.querySelector('.header-title, header .title, .file-title') || document.querySelector('header') || document.querySelector('.top-bar');
     if (headerTitle && !document.getElementById('dryftify-logo-brand')) {
         const logoSpan = document.createElement('span');
@@ -1611,6 +2069,8 @@ function renderRightPanel(): void {
         html += makeAccordion('Export', 'export', exportPanel(), false);
     } else if (currentTool === 'frame') {
         html += framePanel();
+    } else if ((currentTool === 'image' || currentTool === 'video') && pendingMediaPlacement) {
+        html += mediaToolPanel(currentTool as 'image' | 'video');
     } else {
         html += makeAccordion('Tool options', 'tool-options', toolSpecificPanel());
         html += makeAccordion('Fill', 'fill-empty', `<div class="tool-context">Create or select an object to edit Fill.</div>`, false);
@@ -1650,7 +2110,10 @@ let openedToolbarMenu: HTMLElement | null = null;
 };
 
 (window as any).selectMainTool = (groupNum: number, iconHtml: string, toolName: string, layerText: string): void => {
-    currentTool = toolName.toLowerCase().trim();
+    const normalized = toolName.toLowerCase().trim();
+    if (normalized === 'image') { (window as any).triggerImageTool(); return; }
+    if (normalized === 'video') { (window as any).triggerVideoTool(); return; }
+    currentTool = normalized;
     (window as any).setToolState(currentTool);
     document.querySelectorAll('.floating-toolbar .tool-btn').forEach(b => b.classList.remove('active-tool'));
     const btn = document.getElementById(`main-tool-${groupNum}`);
@@ -1666,7 +2129,9 @@ let openedToolbarMenu: HTMLElement | null = null;
 
 (window as any).setToolState = (tool: string): void => {
     currentTool = tool.toLowerCase().trim();
-    canvas.style.cursor = ['frame','rectangle','section','slice','ellipse','line','arrow','polygon','star'].includes(currentTool) ? 'crosshair' : (currentTool === 'hand tool' ? 'grab' : 'default');
+    canvas.style.cursor = SHAPE_TOOL_TYPES.has(currentTool) || currentTool === 'image' || currentTool === 'video'
+        ? 'crosshair'
+        : (currentTool === 'hand tool' ? 'grab' : 'default');
 };
 
 (window as any).toggleStylesMenu = (event: MouseEvent): void => {
@@ -1677,12 +2142,6 @@ let openedToolbarMenu: HTMLElement | null = null;
 
 window.addEventListener('click', (e: MouseEvent) => {
     const target = e.target as HTMLElement;
-    if (!target.closest('#fill-picker-popup') && !target.closest('.rp-row div[style*="background"]')) {
-        if (isFillPickerOpen) {
-            isFillPickerOpen = false;
-            renderRightPanel();
-        }
-    }
     if (target.closest('.tool-group') || target.closest('.figma-menu') || target.closest('.styles-dropdown-menu')) return;
     document.querySelectorAll('.figma-menu.open').forEach(m => m.classList.remove('open'));
 });
@@ -1702,6 +2161,20 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
             if (activeObj) draw();
         }
         return;
+    }
+    if (e.key === 'Escape') {
+        const dialog = document.getElementById('draftify-media-dialog');
+        if (dialog?.classList.contains('open')) {
+            (window as any).closeMediaDialog();
+            return;
+        }
+        if (pendingMediaPlacement) {
+            pendingMediaPlacement = null;
+            currentTool = 'move';
+            (window as any).setToolState('move');
+            draw();
+            return;
+        }
     }
     const target = document.activeElement as HTMLElement;
     const isInputFocused = target && ['INPUT','TEXTAREA','SELECT'].includes(target.tagName);
@@ -1752,6 +2225,27 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
     else if (key === 'o' || code === 'KeyO') (window as any).selectMainTool(3, '<i class="fa-regular fa-circle"></i>', 'Ellipse', 'Ellipse');
     else if (key === 'p' || code === 'KeyP') (window as any).selectMainTool(4, '<i class="fa-solid fa-pen-nib"></i>', 'Pen', 'Pen');
     else if (key === 't' || code === 'KeyT') (window as any).selectMainTool(5, '<i class="fa-solid fa-t"></i>', 'Text', 'Text');
+    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (key === 'k' || code === 'KeyK')) {
+        e.preventDefault();
+        (window as any).triggerImageTool();
+        return;
+    }
+    else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (key === 'v' || code === 'KeyV')) {
+        e.preventDefault();
+        (window as any).triggerVideoTool();
+        return;
+    }
+});
+
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+    const target = document.activeElement as HTMLElement;
+    const isInputFocused = target && ['INPUT','TEXTAREA','SELECT'].includes(target.tagName);
+    if (isInputFocused || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.shiftKey && e.code === 'Digit9') {
+        (window as any).selectMainTool(3, '<i class="fa-solid fa-star"></i>', 'Star', 'Star');
+    } else if (e.shiftKey && e.code === 'Digit8') {
+        (window as any).selectMainTool(3, '<i class="fa-solid fa-draw-polygon"></i>', 'Polygon', 'Polygon');
+    }
 });
 
 window.addEventListener('blur', () => {
@@ -1760,6 +2254,11 @@ window.addEventListener('blur', () => {
         if (activeObj) draw();
     }
 });
+
+(window as any).openUniversalMediaDialog = (): void => {
+    // Вызывает выбор файла через тот же стандартный инпут, что и в сайдбаре
+    (window as any).chooseMediaFile('image');
+};
 
 function migrateExistingNesting(): void {
     objects = objects.map(normalizeObject);
@@ -1775,6 +2274,7 @@ ensureLayerStyles();
 installToolbarFixes();
 resize();
 migrateExistingNesting();
+ensureMediaInputs();
 updateLayersPanel();
 renderRightPanel();
 draw();
