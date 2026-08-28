@@ -704,6 +704,7 @@ function handleMediaFileSelected(kind: 'image' | 'video', file: File): void {
 
 function beginMediaPlacementObject(kind: 'image' | 'video', src: string, worldPos: { x: number; y: number }): void {
     saveState();
+    activeMediaRatio = activeMediaRatio > 0 ? activeMediaRatio : 16 / 9;
     const name = `${kind === 'image' ? 'Image' : 'Video'} ${objects.filter(o => o.fillType === kind).length + 1}`;
     activeObj = normalizeObject({
         id: uid(),
@@ -719,7 +720,7 @@ function beginMediaPlacementObject(kind: 'image' | 'video', src: string, worldPo
         opacity: '100%',
         radius: '0',
         aspectLocked: true,
-        parentId: null // Гарантирует, что объект создается на главном уровне, а не внутри фрейма
+        parentId: null
     });
     syncActive();
     objects.push(activeObj);
@@ -1126,12 +1127,7 @@ window.addEventListener('mouseup', (e: MouseEvent) => {
             activeObj = null;
             syncActive();
         } else {
-            // Для изображений и видео принудительно оставляем parentId равным null (на верхнем уровне)
-            if (activeObj.fillType !== 'image' && activeObj.fillType !== 'video') {
-                assignParent(activeObj);
-            } else {
-                activeObj.parentId = null;
-            }
+            assignParent(activeObj);
             updateInputs();
         }
 
@@ -1242,6 +1238,7 @@ function starPath(context: CanvasRenderingContext2D, w: number, h: number, point
 
 function applyFillStyle(obj: DesignObject, w: number, h: number): boolean {
     if (obj.fillType === 'image' || obj.fillType === 'video') {
+        obj.parentId = null;
         const media = getMediaElement(obj);
         if (media) {
             ctx.save();
@@ -2254,11 +2251,6 @@ window.addEventListener('blur', () => {
         if (activeObj) draw();
     }
 });
-
-(window as any).openUniversalMediaDialog = (): void => {
-    // Вызывает выбор файла через тот же стандартный инпут, что и в сайдбаре
-    (window as any).chooseMediaFile('image');
-};
 
 function migrateExistingNesting(): void {
     objects = objects.map(normalizeObject);
